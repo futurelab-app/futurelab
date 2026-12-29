@@ -368,15 +368,30 @@ test('a filled starter form holds the update back, and "Go to the change" return
   await expect(button(page, 'Later')).toBeVisible()
   await expect(button(page, 'Update now')).toHaveCount(0)
 
-  await page.setViewportSize({ width: 320, height: 480 })
-  await spending(page).blur()
-  await page.evaluate(() => window.scrollTo(0, 0))
-  await button(page, 'Go to the change').click()
+  // Where the field lands depends on the fonts and the window, so one height proves little.
+  for (let height = 480; height <= 900; height += 60) {
+    await page.setViewportSize({ width: 320, height })
+    for (const goToField of [
+      () => button(page, 'Go to the change').click(),
+      async () => {
+        await page.getByLabel('Yearly income before tax').evaluate((field) => field.focus({ preventScroll: true }))
+        await page.keyboard.press('Tab')
+      },
+    ]) {
+      await spending(page).blur()
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await goToField()
 
-  await expect(spending(page)).toBeFocused()
-  await expect(spending(page)).toBeInViewport({ ratio: 1 })
-  const field = await spending(page).boundingBox()
-  expect(field!.y + field!.height).toBeLessThanOrEqual((await bar(page).boundingBox())!.y)
+      await expect(spending(page)).toBeFocused()
+      await expect(spending(page)).toBeInViewport({ ratio: 1 })
+      await expect
+        .poll(async () => {
+          const field = (await spending(page).boundingBox())!
+          return (await bar(page).boundingBox())!.y - field.y - field.height
+        })
+        .toBeGreaterThanOrEqual(0)
+    }
+  }
   await expect(spending(page)).toHaveValue('12,000')
   await expectVersion(page, OLD)
 

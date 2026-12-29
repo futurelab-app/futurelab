@@ -12,14 +12,27 @@ const TEXT: Record<Shown, string> = {
   failed: "The update didn't finish. Your data is safe to keep using in this version.",
 }
 
+// Room for the outline around a focused field.
+const GAP = 8
+
 // Keeps the end of the page, and whatever is focused there, clear of the bar.
 function reserveSpace(bar: HTMLElement) {
   const root = document.documentElement
   const observer = new ResizeObserver(() => {
-    document.body.style.paddingBottom = root.style.scrollPaddingBottom = `${bar.offsetHeight}px`
+    document.body.style.paddingBottom = root.style.scrollPaddingBottom = `${bar.offsetHeight + GAP}px`
   })
   observer.observe(bar)
+
+  // Safari ignores the scroll padding when focus moves. Only for visible focus, so a clicked button never moves away.
+  const reveal = ({ target }: FocusEvent) =>
+    requestAnimationFrame(() => {
+      const field = target as Element
+      if (!bar.contains(field) && field.matches(':focus-visible')) field.scrollIntoView({ block: 'nearest' })
+    })
+  document.addEventListener('focusin', reveal)
+
   return () => {
+    document.removeEventListener('focusin', reveal)
     observer.disconnect()
     document.body.style.paddingBottom = root.style.scrollPaddingBottom = ''
   }
