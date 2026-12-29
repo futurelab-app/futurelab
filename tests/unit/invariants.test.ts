@@ -4,13 +4,13 @@ import { toMonthIndex, toMonthKey } from '@/domain/months'
 import { openingBalanceCents, planSchema, type DateRef, type PlanDoc } from '@/domain/plan'
 import { simulatePlan, type MonthlyReturn, type Projection } from '@/engines/projection/simulate'
 import { rollUpYears, summarizeProjection, type DollarMode } from '@/engines/projection/summary'
+import { entered, ME, rates } from './plans'
 
 // The arbitraries below build plans through the schema, so every one is a plan the app could save.
 // Rates, and how far before the plan an amount can start, are kept low enough that these plans never pass
 // the largest exact number. Extreme plans are tested on their own below.
 
 const RUNS = { numRuns: 200 }
-const ME = 'me'
 const MODES: DollarMode[] = ['today', 'future']
 
 type Ref = { at: DateRef['at']; offset: number }
@@ -85,8 +85,6 @@ const partsArb = fc.record({
   expenseGrowth: planGrowthArb,
   investmentFee: rate(0, 0.1),
 })
-
-const entered = <T>(value: T) => ({ value, source: 'entered' as const })
 
 const planArb: fc.Arbitrary<PlanDoc> = partsArb.map((parts) => {
   const start = toMonthIndex('2027-01') + parts.startMonth
@@ -437,14 +435,7 @@ const extremePlanArb = fc
       })),
       incomes: items(parts.incomes, 'income', 'inflation').map((item) => ({ ...item, ownerId: ME, kind: 'other' })),
       expenses: items(parts.expenses, 'expense', 'planExpenseGrowth').map((item) => ({ ...item, category: 'Other' })),
-      assumptions: {
-        investmentReturn: entered(0),
-        cashReturn: entered(0),
-        inflation: entered(parts.inflation),
-        salaryGrowth: entered({ follow: 'inflation' }),
-        expenseGrowth: entered({ follow: 'inflation' }),
-        investmentFee: entered(0),
-      },
+      assumptions: rates({ inflation: parts.inflation }),
     })
   })
 

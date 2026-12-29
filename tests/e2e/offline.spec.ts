@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test'
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { expect, test as base } from './fixtures'
+import { createPlan, RESULT } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
 
-const SENTENCE = 'Money runs short in December 2028 (age 68), $313,000 in total.'
 const NEIGHBOUR_FILE = '/other-app/data.json'
 
 const test = base.extend<{ server: StaticServer }>({
@@ -17,18 +17,6 @@ const test = base.extend<{ server: StaticServer }>({
   },
   baseURL: async ({ server }, provide) => provide(server.url),
 })
-
-async function createStarterPlan(page: Page) {
-  await page.getByLabel('Birth month').selectOption({ label: 'January' })
-  await page.getByLabel('Birth year').fill('1960')
-  await page.getByLabel('Retirement age').fill('67')
-  await page.getByLabel('Cash balance').fill('24,000')
-  await page.getByLabel('Investment balance').fill('0')
-  await page.getByLabel('Yearly income before tax').fill('0')
-  await page.getByLabel('Yearly spending').fill('12,000')
-  await page.getByRole('button', { name: 'Show my projection' }).click()
-  await expect(page.getByText(SENTENCE, { exact: true })).toBeVisible()
-}
 
 const cachedAddresses = (page: Page) =>
   page.evaluate(async () =>
@@ -65,7 +53,7 @@ test('after one visit the app and its saved plan open with the server stopped', 
   await page.goto('./')
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope)
   expect(scope).toBe(server.url)
-  await createStarterPlan(page)
+  await createPlan(page)
 
   const all = await cachedAddresses(page)
   expect(all.find((cache) => cache.name === neighbour)?.urls).toEqual([new URL(NEIGHBOUR_FILE, server.url).href])
@@ -87,7 +75,7 @@ test('after one visit the app and its saved plan open with the server stopped', 
   for (const address of ['./', './?from=shortcut', './#/anything']) {
     const tab = await context.newPage()
     await tab.goto(address)
-    await expect(tab.getByText(SENTENCE, { exact: true })).toBeVisible()
+    await expect(tab.getByText(RESULT, { exact: true })).toBeVisible()
     await tab.close()
   }
 })

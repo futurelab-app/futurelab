@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
-import { createStarterPlan } from '../../src/domain/plan'
-import { otherTab, storedRecords, writePlan } from './database'
+import { deleteDatabase, otherTab, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
+import { savedPlan } from './starter'
 
 declare global {
   interface Window {
@@ -275,37 +275,15 @@ test('wraps a long title, with the safe choice first on a narrow screen', async 
 
 test('tells a page brought back by the browser that its data was deleted', async ({ context, page }) => {
   const other = await otherTab(context)
-  const plan = createStarterPlan(
-    {
-      birthMonth: '1960-01',
-      retirementAge: 67,
-      cashCents: 2_400_000,
-      investmentCents: 0,
-      yearlyIncomeCents: 0,
-      yearlySpendingCents: 1_200_000,
-    },
-    '2027-01',
-    () => crypto.randomUUID(),
-  )
   // Replaces the damaged plan with a good one.
-  await other.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        indexedDB.deleteDatabase('futurelab').onsuccess = () => resolve()
-      }),
-  )
-  await writePlan(other, plan, 10)
+  await deleteDatabase(other)
+  await writePlan(other, savedPlan(), 10)
   await page.goto('./')
   await expect(page.getByText('Money runs short', { exact: false })).toBeVisible()
 
   // A page kept for going back has its database closed, so it is told of nothing.
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
-  await other.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        indexedDB.deleteDatabase('futurelab').onsuccess = () => resolve()
-      }),
-  )
+  await deleteDatabase(other)
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
 
   await expect(heading(page, DELETED_ELSEWHERE)).toBeVisible()

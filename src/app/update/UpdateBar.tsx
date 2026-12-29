@@ -66,15 +66,10 @@ function Actions({ shown }: { shown: Shown }) {
         </>
       )
     case 'draftElsewhere':
-      return (
-        <Button variant="outline" onClick={() => void applyUpdate()}>
-          Check again
-        </Button>
-      )
     case 'failed':
       return (
         <Button variant="outline" onClick={() => void applyUpdate()}>
-          Try again
+          {shown === 'failed' ? 'Try again' : 'Check again'}
         </Button>
       )
   }

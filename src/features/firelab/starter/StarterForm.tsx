@@ -2,9 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { CircleAlert } from 'lucide-react'
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
-import { ageAt, toMonthKey } from '@/domain/months'
+import { ageAt, monthIndex, toMonthKey } from '@/domain/months'
+import { MAX_CENTS, MAX_RETIREMENT_AGE, MIN_RETIREMENT_AGE } from '@/domain/plan'
 import { z } from '@/domain/zod'
 import { useDraft } from '@/shared/drafts'
+import { ErrorNotice } from '@/shared/ErrorNotice'
 import { createPlanFromAnswers, currentMonth } from '../services/planning'
 
 const MONTHS = [
@@ -37,7 +39,7 @@ const money = (label: string) =>
           ? 'Enter an amount such as 5,000.'
           : dollars < 0
             ? 'Enter zero or more.'
-            : dollars > 1_000_000_000_000
+            : dollars > MAX_CENTS / 100
               ? 'Enter an amount up to $1 trillion.'
               : null
       if (dollars !== null && error === null) return Math.round(dollars * 100)
@@ -45,7 +47,7 @@ const money = (label: string) =>
       return z.NEVER
     })
 
-const retirementAgeError = 'Enter a whole age from 16 to 100.'
+const retirementAgeError = `Enter a whole age from ${MIN_RETIREMENT_AGE} to ${MAX_RETIREMENT_AGE}.`
 
 function starterSchema(startMonth: number) {
   const startYear = Math.floor(startMonth / 12)
@@ -68,7 +70,7 @@ function starterSchema(startMonth: number) {
         .min(1, 'Enter retirement age.')
         .regex(/^\d+$/, retirementAgeError)
         .transform(Number)
-        .pipe(z.number().min(16, retirementAgeError).max(100, retirementAgeError)),
+        .pipe(z.number().min(MIN_RETIREMENT_AGE, retirementAgeError).max(MAX_RETIREMENT_AGE, retirementAgeError)),
       cash: money('cash balance'),
       investments: money('investment balance'),
       income: money('yearly income'),
@@ -76,7 +78,7 @@ function starterSchema(startMonth: number) {
     })
     .refine(
       ({ birthMonth, birthYear }) => {
-        const age = ageAt(Number(birthYear) * 12 + Number(birthMonth) - 1, startMonth)
+        const age = ageAt(monthIndex(Number(birthYear), Number(birthMonth)), startMonth)
         return age >= 16 && age <= 100
       },
       // Checked as soon as the birth date is complete, even while other fields still have errors.
@@ -159,7 +161,7 @@ export function StarterForm() {
   const save = handleSubmit(async (values) => {
     setFailed(false)
     const { ok } = await createPlanFromAnswers({
-      birthMonth: toMonthKey(Number(values.birthYear) * 12 + Number(values.birthMonth) - 1),
+      birthMonth: toMonthKey(monthIndex(Number(values.birthYear), Number(values.birthMonth))),
       retirementAge: values.retirementAge,
       cashCents: values.cash,
       investmentCents: values.investments,
@@ -216,10 +218,9 @@ export function StarterForm() {
       })}
       {text('spending', 'Yearly spending', { helper: 'Do not include taxes.' })}
       {failed && (
-        <p role="alert" className="flex items-start gap-1 rounded-md bg-destructive-surface p-4 text-sm">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <ErrorNotice>
           Your plan was not saved. Free up device storage or check that site storage is allowed, then try again.
-        </p>
+        </ErrorNotice>
       )}
       <button
         type="submit"

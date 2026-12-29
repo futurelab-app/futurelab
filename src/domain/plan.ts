@@ -1,13 +1,13 @@
 import { ageAt, toMonthIndex, type MonthKey } from './months'
 import { z } from './zod'
 
-export type { MonthKey }
-
 export const PLAN_SCHEMA_VERSION = 1
 export const NAME_LIMIT = 60
 export const DEFAULT_END_AGE = 95
 const MAX_END_AGE = 120
-const MAX_CENTS = 100_000_000_000_000
+export const MIN_RETIREMENT_AGE = 16
+export const MAX_RETIREMENT_AGE = 100
+export const MAX_CENTS = 100_000_000_000_000
 
 export const EXPENSE_CATEGORIES = [
   'Housing',
@@ -64,7 +64,7 @@ const expenseGrowth = z.discriminatedUnion('kind', [
 const member = z.strictObject({
   id,
   birthMonth: month,
-  retirementAge: z.int().min(16).max(100),
+  retirementAge: z.int().min(MIN_RETIREMENT_AGE).max(MAX_RETIREMENT_AGE),
   endAge: sourced(z.int().min(1).max(MAX_END_AGE)),
 })
 

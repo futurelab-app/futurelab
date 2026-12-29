@@ -2,8 +2,9 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { createStarterPlan as starterPlan } from '../../src/domain/plan'
+import { storedRecords, writePlan } from './database'
 import { expect, test as base } from './fixtures'
+import { createPlan, RESULT, savedPlan } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
 
 const OLD = 'e2e-a'
@@ -14,8 +15,6 @@ const UPDATING = 'Updating…'
 const DRAFT = 'Save or discard your changes before updating.'
 const ELSEWHERE = 'Another FutureLab tab has unsaved changes. Save them there first.'
 const FAILED = "The update didn't finish. Your data is safe to keep using in this version."
-// Born January 1960, retiring at 67, with $24,000 in cash and $12,000 of yearly spending.
-const RESULT = 'Money runs short in December 2028 (age 68), $313,000 in total.'
 
 type Builds = { old: string; new: string }
 
@@ -92,69 +91,12 @@ async function release(page: Page, server: StaticServer, builds: Builds) {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 }
 
-async function createStarterPlan(page: Page) {
-  await page.getByLabel('Birth month').selectOption({ label: 'January' })
-  await page.getByLabel('Birth year').fill('1960')
-  await page.getByLabel('Retirement age').fill('67')
-  await page.getByLabel('Cash balance').fill('24,000')
-  await page.getByLabel('Investment balance').fill('0')
-  await page.getByLabel('Yearly income before tax').fill('0')
-  await page.getByLabel('Yearly spending').fill('12,000')
-  await page.getByRole('button', { name: 'Show my projection' }).click()
-  await expect(sentence(page, RESULT)).toBeVisible()
-}
-
-/** Every stored record as text, so that any change at all shows. */
-const storedRecords = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        const request = indexedDB.open('futurelab')
-        request.onerror = () => reject(request.error)
-        request.onsuccess = () => {
-          const all = request.result.transaction('plans').objectStore('plans').getAll()
-          all.onsuccess = () => {
-            request.result.close()
-            resolve(JSON.stringify(all.result))
-          }
-        }
-      }),
-  )
-
 /**
  * Stores the same plan behind the app's back, so that a tab already showing the starter form keeps it.
  * That gives a saved plan and typed text at once, which no screen offers yet.
  */
 async function storePlan(page: Page) {
-  let count = 0
-  const plan = starterPlan(
-    {
-      birthMonth: '1960-01',
-      retirementAge: 67,
-      cashCents: 2_400_000,
-      investmentCents: 0,
-      yearlyIncomeCents: 0,
-      yearlySpendingCents: 1_200_000,
-    },
-    '2027-01',
-    () => `id-${++count}`,
-  )
-  await page.evaluate(
-    (record) =>
-      new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('futurelab')
-        request.onerror = () => reject(request.error)
-        request.onsuccess = () => {
-          const transaction = request.result.transaction('plans', 'readwrite')
-          transaction.objectStore('plans').put(record)
-          transaction.oncomplete = () => {
-            request.result.close()
-            resolve()
-          }
-        }
-      }),
-    plan,
-  )
+  await writePlan(page, savedPlan(), 10)
   return storedRecords(page)
 }
 
@@ -198,7 +140,7 @@ test('a first-visit tab moves to the new version when asked, and the plan is unc
   builds,
 }) => {
   await firstVisit(page)
-  await createStarterPlan(page)
+  await createPlan(page)
   const before = await storedRecords(page)
 
   await release(page, server, builds)
@@ -226,7 +168,7 @@ test('updating in one tab moves the others to the new version, each with one rel
   builds,
 }) => {
   const [first, second, third] = await tabs(context, page)
-  await createStarterPlan(second)
+  await createPlan(second)
   const before = await storedRecords(second)
   await release(second, server, builds)
   for (const tab of [first, second, third]) await expect(sentence(tab, READY)).toBeVisible()
@@ -304,7 +246,7 @@ test('two presses at once cause one reload', async ({ page, server, builds }) =>
 
 test('says when the update does not finish, keeps working, and can try again', async ({ page, server, builds }) => {
   await secondVisit(page)
-  await createStarterPlan(page)
+  await createPlan(page)
   await release(page, server, builds)
   await expect(button(page, 'Update now')).toBeVisible()
   // The new worker never hears the request to take over.

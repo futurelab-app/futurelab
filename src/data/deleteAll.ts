@@ -1,5 +1,5 @@
-import { closeForDeletion, db } from './db'
-import { reopenAfterDeletion, storageSettled } from './storageState'
+import { db } from './db'
+import { closeForDeletion, reopenAfterDeletion } from './storageState'
 
 /** Enough of localStorage to remove entries one by one. */
 export type KeyStore = Pick<Storage, 'length' | 'key' | 'removeItem'>
@@ -29,8 +29,7 @@ function removeKeys(keys: KeyStore): void {
 }
 
 async function run(keys?: KeyStore): Promise<{ ok: boolean }> {
-  await storageSettled()
-  const finish = closeForDeletion()
+  await closeForDeletion()
   let deleted = false
   try {
     await deleteDatabase(() => {
@@ -43,7 +42,6 @@ async function run(keys?: KeyStore): Promise<{ ok: boolean }> {
   } catch {
     return { ok: false }
   } finally {
-    finish()
     await reopenAfterDeletion(deleted)
   }
 }

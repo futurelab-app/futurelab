@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
-import { createStarterPlan } from '../../src/domain/plan'
 import { otherTab, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
+import { RESULT, savedPlan } from './starter'
 
 declare global {
   interface Window {
@@ -20,24 +20,6 @@ const UNREADABLE_BODY = 'Your data is still on this device and was not changed. 
 const NEWER = 'This plan was saved by a newer version'
 const NEWER_BODY = 'You can look, but not change anything, until you update.'
 const UPDATED = 'FutureLab was updated in another tab'
-// Born January 1960, retiring at 67, with $24,000 in cash and $12,000 of yearly spending.
-const RESULT = 'Money runs short in December 2028 (age 68), $313,000 in total.'
-
-function savedPlan() {
-  let count = 0
-  return createStarterPlan(
-    {
-      birthMonth: '1960-01',
-      retirementAge: 67,
-      cashCents: 2_400_000,
-      investmentCents: 0,
-      yearlyIncomeCents: 0,
-      yearlySpendingCents: 1_200_000,
-    },
-    '2027-01',
-    () => `id-${++count}`,
-  )
-}
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true })
 const sentence = (page: Page, text: string) => page.getByText(text, { exact: true })

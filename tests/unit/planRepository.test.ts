@@ -1,51 +1,20 @@
-import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { createStarterPlan, type PlanDoc } from '@/domain/plan'
+import type { PlanDoc } from '@/domain/plan'
 import { migratePlan } from '@/domain/planMigrations'
 import { simulatePlan } from '@/engines/projection/simulate'
+import { starter } from './plans'
+import { closeAndDeleteAll, connect, done, nativeVersion, tab } from './tabs'
 
 const fixture = () =>
   JSON.parse(readFileSync(new URL('../fixtures/plan-format-1.json', import.meta.url), 'utf8')) as PlanDoc
 
-function starterPlan(): PlanDoc {
-  let count = 0
-  return createStarterPlan(
-    {
-      birthMonth: '1960-01',
-      retirementAge: 67,
-      cashCents: 2_400_000,
-      investmentCents: 0,
-      yearlyIncomeCents: 0,
-      yearlySpendingCents: 1_200_000,
-    },
-    '2027-01',
-    () => `id-${++count}`,
-  )
-}
+const starterPlan = () => starter({ cashCents: 2_400_000, yearlySpendingCents: 1_200_000 })
 
 const renamed = (plan: PlanDoc, name: string): PlanDoc => ({
   ...plan,
   accounts: plan.accounts.map((account, index) => (index === 0 ? { ...account, name } : account)),
 })
-
-const open: { close(): void }[] = []
-
-/** A fresh copy of the data modules, which is what a newly loaded tab has. */
-async function tab() {
-  vi.resetModules()
-  const { db } = await import('@/data/db')
-  const repository = await import('@/data/planRepository')
-  const storage = await import('@/data/storageState')
-  open.push(db)
-  return { db, ...repository, ...storage }
-}
-
-const done = <T>(request: IDBRequest<T>) =>
-  new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
 
 /** A connection made without the app, such as one held by another version of it. */
 async function rawDatabase(version?: number, keyPath = 'id'): Promise<IDBDatabase> {
@@ -53,9 +22,7 @@ async function rawDatabase(version?: number, keyPath = 'id'): Promise<IDBDatabas
   request.onupgradeneeded = () => {
     if (!request.result.objectStoreNames.contains('plans')) request.result.createObjectStore('plans', { keyPath })
   }
-  const database = await done(request)
-  open.push(database)
-  return database
+  return connect(request)
 }
 
 async function rawPut(record: unknown, version?: number) {
@@ -72,14 +39,10 @@ async function stored(): Promise<string> {
   return JSON.stringify(records)
 }
 
-const nativeVersion = async () =>
-  (await indexedDB.databases()).find((database) => database.name === 'futurelab')?.version
-
 afterEach(async () => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  open.splice(0).forEach((connection) => connection.close())
-  await done(indexedDB.deleteDatabase('futurelab'))
+  await closeAndDeleteAll()
 })
 
 describe('saving', () => {

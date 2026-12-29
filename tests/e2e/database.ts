@@ -51,3 +51,12 @@ export function storedRecords(page: Page): Promise<string> {
       }),
   )
 }
+
+export async function deleteDatabase(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        indexedDB.deleteDatabase('futurelab').onsuccess = () => resolve()
+      }),
+  )
+}

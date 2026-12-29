@@ -1,5 +1,5 @@
 import type { PlanDoc } from '@/domain/plan'
-import { afterPendingDeletion, db, isDeletingHere, isNewerDatabase, watchDatabase } from './db'
+import { afterPendingDeletion, db, isNewerDatabase, watchDatabase } from './db'
 import { readStoredPlan } from './planRepository'
 
 export type StorageState =
@@ -28,6 +28,7 @@ let state: StorageState = { status: 'opening' }
 // Undefined until a read succeeds, which keeps "nothing was read" apart from "there is no plan".
 let lastPlan: PlanDoc | null | undefined
 let opening: Promise<void> | null = null
+let deletingHere = false
 let deletingElsewhere = false
 
 export const getStorageState = (): StorageState => state
@@ -48,7 +49,7 @@ function show(next: StorageState): void {
 
 // While this tab deletes, its own closed connection says nothing about the stored data.
 function change(next: StorageState): void {
-  if (!closedElsewhere() && !isDeletingHere()) show(next)
+  if (!closedElsewhere() && !deletingHere) show(next)
 }
 
 /** The deletion is only asked for here, and a tab can hold it up, so nothing is claimed until it has run. */
@@ -102,8 +103,13 @@ export function openStorage(): Promise<void> {
   return opening
 }
 
-/** Settles once a load in progress has ended. Closing during one can leave its connection open. */
-export const storageSettled = (): Promise<void> => opening ?? Promise.resolve()
+/** Before this tab's own attempt to delete. `reopenAfterDeletion` has to follow, whatever comes of it. */
+export async function closeForDeletion(): Promise<void> {
+  // Closing during a load can leave its connection open.
+  await opening
+  deletingHere = true
+  db.close()
+}
 
 export function retryStorage(): Promise<void> {
   db.close()
@@ -112,6 +118,7 @@ export function retryStorage(): Promise<void> {
 
 /** After this tab's own attempt to delete. Once the data is gone, nothing held or heard before still applies. */
 export async function reopenAfterDeletion(deleted: boolean): Promise<void> {
+  deletingHere = false
   if (deleted) {
     lastPlan = undefined
     show({ status: 'opening' })

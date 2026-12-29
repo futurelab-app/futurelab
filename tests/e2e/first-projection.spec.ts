@@ -1,27 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-
-type Answers = {
-  birthMonth: string
-  birthYear: string
-  retirementAge: string
-  cash: string
-  investments: string
-  income: string
-  spending: string
-}
-
-async function answer(page: Page, answers: Answers) {
-  await page.getByLabel('Birth month').selectOption({ label: answers.birthMonth })
-  await page.getByLabel('Birth year').fill(answers.birthYear)
-  await page.getByLabel('Retirement age').fill(answers.retirementAge)
-  await page.getByLabel('Cash balance').fill(answers.cash)
-  await page.getByLabel('Investment balance').fill(answers.investments)
-  await page.getByLabel('Yearly income before tax').fill(answers.income)
-  await page.getByLabel('Yearly spending').fill(answers.spending)
-}
-
-const submit = (page: Page) => page.getByRole('button', { name: 'Show my projection' }).click()
+import { answer, ANSWERS, RESULT, submit } from './starter'
 
 async function expectResult(page: Page, sentence: string) {
   await expect(page.getByText(sentence, { exact: true })).toBeVisible()
@@ -29,7 +8,6 @@ async function expectResult(page: Page, sentence: string) {
 }
 
 test('six answers become a saved projection that survives a reload and a later date', async ({ page }) => {
-  const sentence = 'Money runs short in December 2028 (age 68), $313,000 in total.'
   await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
   await page.goto('./')
 
@@ -37,24 +15,16 @@ test('six answers become a saved projection that survives a reload and a later d
   await expect(page.getByText('Enter retirement age.', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Birth month')).toBeFocused()
 
-  await answer(page, {
-    birthMonth: 'January',
-    birthYear: '1960',
-    retirementAge: '67',
-    cash: '24,000',
-    investments: '0',
-    income: '0',
-    spending: '12,000',
-  })
+  await answer(page, ANSWERS)
   await submit(page)
-  await expectResult(page, sentence)
+  await expectResult(page, RESULT)
 
   await page.reload()
-  await expectResult(page, sentence)
+  await expectResult(page, RESULT)
 
   await page.clock.setFixedTime(new Date('2028-06-15T12:00:00'))
   await page.reload()
-  await expectResult(page, sentence)
+  await expectResult(page, RESULT)
 })
 
 const otherOutcomes = [

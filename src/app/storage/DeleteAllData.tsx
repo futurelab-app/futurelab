@@ -1,7 +1,7 @@
-import { CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { deleteAllData } from '@/data/deleteAll'
 import { ConfirmDialog } from '@/shared/ConfirmDialog'
+import { ErrorNotice } from '@/shared/ErrorNotice'
 import { Button } from '@/shared/ui/button'
 
 type Step = 'idle' | 'asking' | 'deleting' | 'waiting' | 'failed'
@@ -31,12 +31,7 @@ export function DeleteAllData({ onPending }: { onPending?(pending: boolean): voi
       </Button>
       {/* Present before it has text, so that the text is announced. */}
       <p role="status">{step === 'waiting' && 'Close other FutureLab tabs to finish deleting.'}</p>
-      {step === 'failed' && (
-        <p role="alert" className="flex items-start gap-1 rounded-md bg-destructive-surface p-4 text-sm">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
-          Your data couldn't be deleted. Try again.
-        </p>
-      )}
+      {step === 'failed' && <ErrorNotice>Your data couldn't be deleted. Try again.</ErrorNotice>}
       <ConfirmDialog
         open={step === 'asking' || step === 'deleting'}
         title="Delete all FutureLab data?"

@@ -32,16 +32,17 @@ export type YearRow = Omit<MonthRow, 'month'> & {
   months: MonthRow[]
 }
 
+/** What to divide by. Flows happen at the start of the month. Growth, fees and balances are read at its end. */
+const divisors = (m: Projection['months'][number], mode: DollarMode) =>
+  mode === 'today' ? { flow: m.flowIndex, balance: m.balanceIndex } : { flow: 1, balance: 1 }
+
 /** One row per calendar year. Nothing is rounded here, so each figure is rounded once, when shown. */
 export function rollUpYears(p: Projection, mode: DollarMode): YearRow[] {
-  const today = mode === 'today'
   const isCash = p.accounts.map((account) => account.type === 'cash')
   const years: YearRow[] = []
 
   for (const m of p.months) {
-    // Flows happen at the start of the month. Growth, fees and balances are read at its end.
-    const flow = today ? m.flowIndex : 1
-    const balance = today ? m.balanceIndex : 1
+    const { flow, balance } = divisors(m, mode)
     const cash = m.closingCents.reduce((sum, cents, index) => (isCash[index] ? sum + cents : sum), 0)
     const row: MonthRow = {
       month: m.month,
@@ -79,13 +80,12 @@ export function rollUpYears(p: Projection, mode: DollarMode): YearRow[] {
 }
 
 export function summarizeProjection(p: Projection, mode: DollarMode): ProjectionSummary {
-  const today = mode === 'today'
   const last = p.months[p.months.length - 1]!
   return {
     firstShortfallMonth: p.firstShortfallMonth,
     shortfallAge: p.firstShortfallMonth === null ? null : ageAt(p.birthMonth, p.firstShortfallMonth),
-    shortfallCents: p.months.reduce((sum, m) => sum + m.shortfallCents / (today ? m.flowIndex : 1), 0),
-    finalNetWorthCents: last.netWorthCents / (today ? last.balanceIndex : 1),
+    shortfallCents: p.months.reduce((sum, m) => sum + m.shortfallCents / divisors(m, mode).flow, 0),
+    finalNetWorthCents: last.netWorthCents / divisors(last, mode).balance,
     endAge: ageAt(p.birthMonth, p.endMonth),
   }
 }

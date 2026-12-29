@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { splitAnnualCents } from '@/domain/money'
 import { planSchema } from '@/domain/plan'
 import { simulatePlan } from '@/engines/projection/simulate'
+import { entered, ME, rates } from './plans'
 
 // The reference below is written from the documented rules alone, with 40-digit decimals. It uses no engine code.
 
@@ -37,6 +38,10 @@ function reference({ months, holdings, incomes, expenses }: Scenario, round: (ce
     return round(base.times(new Exact(1).plus(flow.rate).pow(new Exact(month - flow.base).div(12))))
   }
   const monthly = (annual: number) => new Exact(1).plus(annual).pow(new Exact(1).div(12))
+  const factors = holdings.map((h) => ({
+    growth: monthly(h.annualReturn).minus(1),
+    fee: new Exact(1).minus(monthly(-h.annualFee)),
+  }))
 
   return Array.from({ length: months }, (_, month) => {
     for (const flow of incomes) balances[0] = balances[0]!.plus(amount(flow, month))
@@ -48,9 +53,8 @@ function reference({ months, holdings, incomes, expenses }: Scenario, round: (ce
         unpaid = unpaid.minus(taken)
       })
     }
-    holdings.forEach((holding, index) => {
-      const grown = balances[index]!.plus(round(balances[index]!.times(monthly(holding.annualReturn).minus(1))))
-      const fee = new Exact(1).minus(monthly(-holding.annualFee))
+    factors.forEach(({ growth, fee }, index) => {
+      const grown = balances[index]!.plus(round(balances[index]!.times(growth)))
       balances[index] = grown.minus(round(grown.times(fee)))
     })
     return balances.map((balance) => balance.toNumber())
@@ -58,7 +62,6 @@ function reference({ months, holdings, incomes, expenses }: Scenario, round: (ce
 }
 
 const INFLATION = 0.025
-const ME = 'me'
 
 const holdings: Holding[] = [
   { cents: 3_000_000, annualReturn: 0.01, annualFee: 0 },
@@ -73,7 +76,6 @@ const month = (index: number) => ({
 
 /** The same scenario as a saved plan. Born January 1992, retiring at 65 and planned to 95: 60 years. */
 function scenario(yearlySalaryCents: number) {
-  const entered = <T>(value: T) => ({ value, source: 'entered' as const })
   const account = (index: number) => ({
     id: `account-${index}`,
     ownerId: ME,
@@ -112,14 +114,7 @@ function scenario(yearlySalaryCents: number) {
       expense('travel', 600_000, 'yearly', { kind: 'custom', rate: 0.04 }, 0, 720),
       expense('care', 30_000, 'biweekly', { kind: 'none' }, 12, 240),
     ],
-    assumptions: {
-      investmentReturn: entered(0),
-      cashReturn: entered(0),
-      inflation: entered(INFLATION),
-      salaryGrowth: entered({ follow: 'inflation' }),
-      expenseGrowth: entered({ follow: 'inflation' }),
-      investmentFee: entered(0),
-    },
+    assumptions: rates({ inflation: INFLATION }),
   })
 
   const flows: Scenario = {

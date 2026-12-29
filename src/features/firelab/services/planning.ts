@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo } from 'react'
 import { createPlan } from '@/data/planRepository'
 import { readPlanForScreen } from '@/data/storageState'
-import { toMonthKey } from '@/domain/months'
+import { monthIndex, toMonthKey } from '@/domain/months'
 import { createStarterPlan, type PlanDoc, type StarterAnswers } from '@/domain/plan'
 import { simulatePlan, type ProjectionOutcome } from '@/engines/projection/simulate'
 
@@ -29,7 +29,7 @@ export function useProjection(plan: PlanDoc): ProjectionOutcome | { ok: false; r
 /** The month on the device clock, which becomes the start month of a new plan. */
 export function currentMonth(): number {
   const now = new Date()
-  return now.getFullYear() * 12 + now.getMonth()
+  return monthIndex(now.getFullYear(), now.getMonth() + 1)
 }
 
 export async function createPlanFromAnswers(answers: StarterAnswers): Promise<{ ok: boolean }> {

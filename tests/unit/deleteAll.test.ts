@@ -1,22 +1,9 @@
-import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { KeyStore } from '@/data/deleteAll'
 import { starter } from './plans'
+import { closeAndDeleteAll, connect, databaseNames, done, nativeVersion, tab } from './tabs'
 
 const plan = starter({ cashCents: 2_400_000, yearlySpendingCents: 1_200_000 })
-
-const open: { close(): void }[] = []
-
-/** A fresh copy of the data modules, which is what a newly loaded tab has. */
-async function tab() {
-  vi.resetModules()
-  const { db } = await import('@/data/db')
-  const repository = await import('@/data/planRepository')
-  const storage = await import('@/data/storageState')
-  const { deleteAllData } = await import('@/data/deleteAll')
-  open.push(db)
-  return { db, deleteAllData, ...repository, ...storage }
-}
 
 /** A tab that has opened storage, saved a plan and shown it. */
 async function tabWithPlan() {
@@ -27,20 +14,8 @@ async function tabWithPlan() {
   return app
 }
 
-const done = <T>(request: IDBRequest<T>) =>
-  new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-
 /** A connection made without the app, which stays open until it is told to close. */
-async function hold(name = 'futurelab', version?: number): Promise<IDBDatabase> {
-  const database = await done(indexedDB.open(name, version))
-  open.push(database)
-  return database
-}
-
-const databaseNames = async () => (await indexedDB.databases()).map((database) => database.name).sort()
+const hold = (name = 'futurelab', version?: number) => connect(indexedDB.open(name, version))
 
 function keyStore(...names: string[]): KeyStore & { names(): string[] } {
   const entries = new Set(names)
@@ -59,8 +34,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 afterEach(async () => {
   vi.restoreAllMocks()
-  open.splice(0).forEach((connection) => connection.close())
-  for (const name of await databaseNames()) await done(indexedDB.deleteDatabase(name!))
+  await closeAndDeleteAll()
 })
 
 describe('delete all', () => {
@@ -74,7 +48,7 @@ describe('delete all', () => {
     expect(await app.deleteAllData(() => {}, keys)).toEqual({ ok: true })
 
     expect(keys.names()).toEqual([])
-    expect((await indexedDB.databases()).find((database) => database.name === 'futurelab')?.version).toBe(10)
+    expect(await nativeVersion()).toBe(10)
     expect(await app.readPlan()).toBeNull()
   })
 
