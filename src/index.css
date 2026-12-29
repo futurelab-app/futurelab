@@ -1,0 +1,215 @@
+@import 'tailwindcss' source('./');
+@import 'tw-animate-css';
+
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+}
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-selected {
+  &:where([data-selected='true']) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-active {
+  &:where([data-state='active']),
+  &:where([data-active]:not([data-active='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+:root {
+  --background: #faf9fb;
+  --foreground: #1d1a23;
+  --card: #f1eff4;
+  --card-foreground: #1d1a23;
+  --popover: #ffffff;
+  --popover-foreground: #1d1a23;
+  --primary: #b2abbf;
+  --primary-foreground: #241f2e;
+  --secondary: #f1eff4;
+  --secondary-foreground: #1d1a23;
+  --muted: #f1eff4;
+  --muted-foreground: #5e5968;
+  --accent: #e9e6ee;
+  --accent-foreground: #1d1a23;
+  --link: #5b5170;
+  --ring: #5b5170;
+  --input: #837d8f;
+  --border: #e3e0e8;
+  --warning: #7a4a00;
+  --warning-surface: #fdf0d2;
+  --destructive: #b3261e;
+  --destructive-surface: #fcebea;
+  --chart-cash: #e4e1ea;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --background: #141218;
+  --foreground: #eceaf0;
+  --card: #1e1b24;
+  --card-foreground: #eceaf0;
+  --popover: #26222e;
+  --popover-foreground: #eceaf0;
+  --secondary: #1e1b24;
+  --secondary-foreground: #eceaf0;
+  --muted: #1e1b24;
+  --muted-foreground: #aca6b7;
+  --accent: #2d2937;
+  --accent-foreground: #eceaf0;
+  --link: #b2abbf;
+  --ring: #b2abbf;
+  --input: #7d768d;
+  --border: #342f3e;
+  --warning: #f2c35b;
+  --warning-surface: #2f2713;
+  --destructive: #f59a93;
+  --destructive-surface: #3a1f1f;
+  --chart-cash: #433d51;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-weight-medium: 600;
+  --text-sm--line-height: 1.5;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.2;
+  --text-display: 1.75rem;
+  --text-display--line-height: 1.2;
+  --text-display--font-weight: 600;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-link: var(--link);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-destructive: var(--destructive);
+  --color-destructive-surface: var(--destructive-surface);
+  --color-chart-cash: var(--chart-cash);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+}
+
+/* Unlayered, so copied components' outline utilities cannot remove it. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  button,
+  select,
+  textarea,
+  input:not([type='checkbox'], [type='radio'], [type='hidden']) {
+    min-height: 44px;
+  }
+
+  button {
+    min-width: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
+/* Base UI would add this as a style element, which the security policy blocks. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+@supports not (scrollbar-width: none) {
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "id": "plan-1",
+  "revision": 1,
+  "startMonth": "2027-01",
+  "members": [
+    { "id": "member-1", "birthMonth": "1988-05", "retirementAge": 62, "endAge": { "value": 92, "source": "entered" } }
+  ],
+  "accounts": [
+    {
+      "id": "account-1",
+      "ownerId": "member-1",
+      "type": "cash",
+      "name": "Cash",
+      "openingCents": 1800000,
+      "annualReturn": null,
+      "annualFee": null
+    },
+    {
+      "id": "account-2",
+      "ownerId": "member-1",
+      "type": "investment",
+      "name": "Index fund",
+      "openingCents": 9000000,
+      "annualReturn": 0.055,
+      "annualFee": 0.002
+    }
+  ],
+  "incomes": [
+    {
+      "id": "income-1",
+      "ownerId": "member-1",
+      "name": "Salary",
+      "kind": "salary",
+      "amountCents": 650000,
+      "frequency": "monthly",
+      "growth": { "kind": "planSalaryGrowth" },
+      "start": { "at": "planStart" },
+      "end": { "at": "retirement", "memberId": "member-1" }
+    },
+    {
+      "id": "income-2",
+      "ownerId": "member-1",
+      "name": "Tutoring",
+      "kind": "other",
+      "amountCents": 30000,
+      "frequency": "biweekly",
+      "growth": { "kind": "custom", "rate": 0.01 },
+      "start": { "at": "month", "month": "2028-03" },
+      "end": { "at": "age", "memberId": "member-1", "age": 55 }
+    },
+    {
+      "id": "income-3",
+      "ownerId": "member-1",
+      "name": "Weekend market",
+      "kind": "other",
+      "amountCents": 8000,
+      "frequency": "weekly",
+      "growth": { "kind": "inflation" },
+      "start": { "at": "age", "memberId": "member-1", "age": 45 },
+      "end": { "at": "planEnd" }
+    },
+    {
+      "id": "income-4",
+      "ownerId": "member-1",
+      "name": "Sale of a boat",
+      "kind": "other",
+      "amountCents": 1200000,
+      "frequency": "once",
+      "growth": { "kind": "none" },
+      "start": { "at": "month", "month": "2030-07" },
+      "end": { "at": "planEnd" }
+    }
+  ],
+  "expenses": [
+    {
+      "id": "expense-1",
+      "name": "Rent",
+      "category": "Housing",
+      "amountCents": 180000,
+      "frequency": "monthly",
+      "growth": { "kind": "planExpenseGrowth" },
+      "start": { "at": "planStart" },
+      "end": { "at": "planEnd" }
+    },
+    {
+      "id": "expense-2",
+      "name": "Long trip",
+      "category": "Travel",
+      "amountCents": 600000,
+      "frequency": "yearly",
+      "growth": { "kind": "custom", "rate": 0.04 },
+      "start": { "at": "retirement", "memberId": "member-1" },
+      "end": { "at": "age", "memberId": "member-1", "age": 75 }
+    },
+    {
+      "id": "expense-3",
+      "name": "Music lessons",
+      "category": "Education",
+      "amountCents": 4500,
+      "frequency": "weekly",
+      "growth": { "kind": "none" },
+      "start": { "at": "month", "month": "2027-09" },
+      "end": { "at": "month", "month": "2031-06" }
+    },
+    {
+      "id": "expense-4",
+      "name": "New roof",
+      "category": "Other",
+      "amountCents": 1500000,
+      "frequency": "once",
+      "growth": { "kind": "planExpenseGrowth" },
+      "start": { "at": "age", "memberId": "member-1", "age": 50 },
+      "end": { "at": "planEnd" }
+    },
+    {
+      "id": "expense-5",
+      "name": "Cleaner",
+      "category": "Other",
+      "amountCents": 9000,
+      "frequency": "biweekly",
+      "growth": { "kind": "planExpenseGrowth" },
+      "start": { "at": "planStart" },
+      "end": { "at": "retirement", "memberId": "member-1" }
+    }
+  ],
+  "assumptions": {
+    "investmentReturn": { "value": 0.065, "source": "entered" },
+    "cashReturn": { "value": 0, "source": "default" },
+    "inflation": { "value": 0.03, "source": "entered" },
+    "salaryGrowth": { "value": { "follow": "none", "rate": 0.02 }, "source": "entered" },
+    "expenseGrowth": { "value": { "follow": "inflation" }, "source": "default" },
+    "investmentFee": { "value": 0.001, "source": "entered" }
+  }
+}

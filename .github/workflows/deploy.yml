@@ -1,0 +1,57 @@
+name: Check and publish
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  # A publish that has started always finishes; the next one waits for it.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Fail if the lockfile holds registry addresses
+        run: |
+          if grep -q '"resolved"' package-lock.json; then
+            echo "package-lock.json holds registry addresses" >&2
+            exit 1
+          fi
+      - run: npm run lint
+      - run: npm run typecheck
+      # Both sides of the date line, so a date that depends on the local zone fails here.
+      - run: TZ=America/Los_Angeles npm test
+      - run: TZ=Pacific/Kiritimati npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
