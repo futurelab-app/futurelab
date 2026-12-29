@@ -1,18 +1,22 @@
-import { Info } from 'lucide-react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { createHashRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
+import { AppShell } from '@/app/AppShell'
 import { StorageNotice } from '@/app/storage/StorageNotice'
 import { StorageScreen } from '@/app/storage/StorageScreen'
 import { APP_VERSION } from '@/app/update/update'
 import { UpdateBar } from '@/app/update/UpdateBar'
 import { getStorageState, hasPlanOnScreen, openStorage, subscribeStorageState } from '@/data/storageState'
 import { FirelabPage } from '@/features/firelab/FirelabPage'
+import { coverEdge } from '@/shared/coveredEdges'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { Toaster } from '@/shared/ui/toast'
 
 const router = createHashRouter([{ path: '*', element: <FirelabPage /> }])
 
 const useStorageState = () => useSyncExternalStore(subscribeStorageState, getStorageState)
+
+const coverBottom = (dock: HTMLDivElement | null) => (dock ? coverEdge('bottom', dock) : undefined)
 
 export function App() {
   const storage = useStorageState()
@@ -29,17 +33,7 @@ export function App() {
 
   return (
     <>
-      <div className="flex items-start gap-1 bg-card px-4 py-2 text-sm sm:px-6 lg:px-8">
-        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <p>
-          <strong className="font-semibold">Not ready for real data.</strong> Use made-up numbers.
-        </p>
-      </div>
-      <header className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-        <h1>FutureLab</h1>
-      </header>
-      {showPage && notice && <StorageNotice status={notice} />}
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <AppShell above={showPage && notice && <StorageNotice status={notice} />}>
         {storage.status === 'opening' ? (
           <div aria-busy="true" className="mx-auto mt-16 flex max-w-120 flex-col gap-4">
             <Skeleton className="h-8" />
@@ -51,8 +45,12 @@ export function App() {
         ) : (
           <StorageScreen state={storage} />
         )}
-      </main>
-      <UpdateBar />
+      </AppShell>
+      {/* What stays at the bottom of the window is stacked here, so that a toast never covers the update bar. */}
+      <div ref={coverBottom} className="pointer-events-none fixed inset-x-0 bottom-0 z-20">
+        <Toaster />
+        <UpdateBar />
+      </div>
     </>
   )
 }

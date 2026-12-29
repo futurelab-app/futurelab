@@ -4,10 +4,30 @@ import { z } from './zod'
 export const PLAN_SCHEMA_VERSION = 1
 export const NAME_LIMIT = 60
 export const DEFAULT_END_AGE = 95
-const MAX_END_AGE = 120
+export const MAX_END_AGE = 120
 export const MIN_RETIREMENT_AGE = 16
 export const MAX_RETIREMENT_AGE = 100
+/** How old the person can be in the month a plan starts. */
+export const MIN_START_AGE = 16
+export const MAX_START_AGE = 100
 export const MAX_CENTS = 100_000_000_000_000
+export const RETURN_LIMITS = { min: -0.5, max: 0.5 }
+export const GROWTH_LIMITS = { min: -0.1, max: 0.3 }
+export const FEE_LIMITS = { min: 0, max: 0.1 }
+
+/** The end age a plan starts with. Someone already that old still needs a plan that covers at least a year. */
+export const defaultEndAge = (age: number) => Math.max(DEFAULT_END_AGE, age + 1)
+
+export const isStartingAge = (age: number) => age >= MIN_START_AGE && age <= MAX_START_AGE
+
+/** The birth years that can give such an age. The earliest of them does so only for the later birth months. */
+export function birthYearLimits(startMonth: number) {
+  const startYear = Math.floor(startMonth / 12)
+  return { min: startYear - MAX_START_AGE - 1, max: startYear - MIN_START_AGE }
+}
+
+export const ageAtStart = (plan: { startMonth: string; members: { birthMonth: string }[] }) =>
+  ageAt(toMonthIndex(plan.members[0]!.birthMonth), toMonthIndex(plan.startMonth))
 
 export const EXPENSE_CATEGORIES = [
   'Housing',
@@ -30,9 +50,10 @@ const id = z.string().min(1)
 const name = z.string().min(1).max(NAME_LIMIT)
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 const cents = z.int().min(0).max(MAX_CENTS)
-const returnRate = z.number().min(-0.5).max(0.5)
-const growthRate = z.number().min(-0.1).max(0.3)
-const feeRate = z.number().min(0).max(0.1)
+const rate = (limits: { min: number; max: number }) => z.number().min(limits.min).max(limits.max)
+const returnRate = rate(RETURN_LIMITS)
+const growthRate = rate(GROWTH_LIMITS)
+const feeRate = rate(FEE_LIMITS)
 
 const sourced = <T extends z.ZodType>(value: T) => z.strictObject({ value, source: z.enum(['default', 'entered']) })
 
@@ -210,8 +231,7 @@ export function createStarterPlan(answers: StarterAnswers, startMonth: MonthKey,
         id: memberId,
         birthMonth: answers.birthMonth,
         retirementAge: answers.retirementAge,
-        // Someone already at the default end age still needs a plan that covers at least a year.
-        endAge: byDefault(Math.max(DEFAULT_END_AGE, age + 1)),
+        endAge: byDefault(defaultEndAge(age)),
       },
     ],
     accounts: [

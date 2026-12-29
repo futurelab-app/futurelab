@@ -20,6 +20,8 @@ export type ConfirmDialogProps = {
   /** When this fails the dialog closes, and saying so is the caller's job. */
   onConfirm(): void | Promise<void>
   onCancel(): void
+  /** False when the caller places focus itself as the dialog closes. */
+  finalFocus?: boolean
 }
 
 /** Asks before something is deleted or discarded. Focus starts on the safe choice, and Escape chooses it. */
@@ -42,7 +44,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   return (
     // An action that has started cannot be taken back, so nothing cancels it.
     <AlertDialog open={open} onOpenChange={(next) => !next && !busy && props.onCancel()}>
-      <AlertDialogContent initialFocus={cancel}>
+      <AlertDialogContent initialFocus={cancel} finalFocus={props.finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>

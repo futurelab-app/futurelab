@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { registerSW } from 'virtual:pwa-register'
 import { anyDraftInOtherTabs, hasDraftHere } from '@/shared/drafts'
+import { showToast } from '@/shared/ui/toast'
 
 export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION
 
@@ -27,6 +28,11 @@ function subscribe(notify: () => void) {
 }
 
 const notifyAll = () => listeners.forEach((notify) => notify())
+
+function markOfflineReady(): void {
+  offlineReady = true
+  notifyAll()
+}
 
 function setUpdateState(next: UpdateState): void {
   window.clearTimeout(stuck)
@@ -129,6 +135,13 @@ export function startUpdates(): void {
   document.addEventListener('visibilitychange', checkForUpdate)
   channel = new BroadcastChannel('futurelab-update')
   channel.onmessage = () => void onAskedElsewhere()
+  // An offline copy kept from an earlier visit raises no event, so it is looked for, before registering.
+  const copied = Promise.resolve(navigator.serviceWorker?.getRegistration()).then(
+    (registration) => !!registration?.active,
+    () => false,
+  )
+  void copied.then((had) => had && markOfflineReady())
+  let announced = false
   registerSW({
     onNeedRefresh() {
       // A visit that answered "Later" is not asked again.
@@ -137,8 +150,13 @@ export function startUpdates(): void {
     },
     onNeedReload: reloadWhenSafe,
     onOfflineReady() {
-      offlineReady = true
-      notifyAll()
+      markOfflineReady()
+      // Said when the first offline copy is complete, and not again when a later version replaces it.
+      void copied.then((had) => {
+        if (had || announced) return
+        announced = true
+        showToast('offline', 'Ready to use offline.')
+      })
     },
     onRegisterError(error: unknown) {
       const unsupported = (error instanceof Error || error instanceof DOMException) && UNSUPPORTED.includes(error.name)

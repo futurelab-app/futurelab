@@ -320,18 +320,25 @@ test('a filled starter form holds the update back, and "Go to the change" return
         await page.keyboard.press('Tab')
       },
     ]) {
-      await spending(page).blur()
-      await page.evaluate(() => window.scrollTo(0, 0))
-      await goToField()
+      for (const scrollAway of [0, 100_000]) {
+        await spending(page).blur()
+        await page.evaluate((top) => window.scrollTo(0, top), scrollAway)
+        await goToField()
 
-      await expect(spending(page)).toBeFocused()
-      await expect(spending(page)).toBeInViewport({ ratio: 1 })
-      await expect
-        .poll(async () => {
-          const field = (await spending(page).boundingBox())!
-          return (await bar(page).boundingBox())!.y - field.y - field.height
-        })
-        .toBeGreaterThanOrEqual(0)
+        await expect(spending(page)).toBeFocused()
+        await expect(spending(page)).toBeInViewport({ ratio: 1 })
+        // Clear of the bar below it and of the notice that stays above it.
+        await expect
+          .poll(async () => {
+            const field = (await spending(page).boundingBox())!
+            const above = (await sentence(page, 'Not ready for real data. Use made-up numbers.').boundingBox())!
+            return Math.min(
+              (await bar(page).boundingBox())!.y - field.y - field.height,
+              field.y - above.y - above.height,
+            )
+          })
+          .toBeGreaterThanOrEqual(0)
+      }
     }
   }
   await expect(spending(page)).toHaveValue('12,000')
@@ -341,6 +348,31 @@ test('a filled starter form holds the update back, and "Go to the change" return
   await spending(page).fill('')
   await button(page, 'Update now').click()
   await expectVersion(page, NEW)
+})
+
+test('"Go to the change" opens the Plan side of a saved plan from the results', async ({ page, server, builds }) => {
+  await page.setViewportSize({ width: 393, height: 700 })
+  await secondVisit(page)
+  await createPlan(page)
+  await release(page, server, builds)
+  await expect(sentence(page, READY)).toBeVisible()
+
+  const side = (name: string) => page.getByRole('tab', { name, exact: true })
+  const inflation = page.getByLabel('Inflation per year', { exact: true })
+  await side('Plan').click()
+  await inflation.fill('31')
+  await side('Results').click()
+
+  await expect(sentence(page, DRAFT)).toBeVisible()
+  await expect(button(page, 'Update now')).toHaveCount(0)
+  await expect(inflation).toBeHidden()
+
+  await button(page, 'Go to the change').click()
+
+  await expect(side('Plan')).toHaveAttribute('aria-selected', 'true')
+  await expect(inflation).toBeFocused()
+  await expect(inflation).toBeInViewport({ ratio: 1 })
+  await expect(inflation).toHaveValue('31')
 })
 
 test('a draft in another tab holds the update back until that tab closes', async ({

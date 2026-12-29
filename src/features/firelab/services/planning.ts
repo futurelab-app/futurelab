@@ -6,8 +6,6 @@ import { monthIndex, toMonthKey } from '@/domain/months'
 import { createStarterPlan, type PlanDoc, type StarterAnswers } from '@/domain/plan'
 import { simulatePlan, type ProjectionOutcome } from '@/engines/projection/simulate'
 
-export { summarizeProjection } from '@/engines/projection/summary'
-
 export type PlanState = { status: 'loading' } | { status: 'none' } | { status: 'ready'; plan: PlanDoc }
 
 export function usePlan(): PlanState {

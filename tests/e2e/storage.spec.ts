@@ -122,7 +122,7 @@ test('asks to close an older tab, then continues by itself', async ({ context, p
 
   await expect(heading(page, 'Close other FutureLab tabs')).toBeVisible()
   await expect(sentence(page, 'Another tab is holding the old version open. Close it to continue.')).toBeVisible()
-  await expect(page.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('button')).toHaveText(['Settings'])
   await expectNoPlanPage(page)
 
   await older.close()
@@ -167,8 +167,17 @@ for (const { title, record, version } of newerVersions) {
     await expect(page.getByRole('alert').getByText(NEWER, { exact: true })).toBeVisible()
     await expect(sentence(page, NEWER_BODY)).toBeVisible()
     await expect(sentence(page, RESULT)).toBeVisible()
-    await expect(page.getByLabel('Birth month')).toHaveCount(0)
-    await expect(page.getByRole('button')).toHaveText(['Reload'])
+    await expect(page.getByLabel('Birth month')).toBeDisabled()
+    // Nothing on the page changes the plan: besides "Reload", a button that is not disabled only moves around it or
+    // changes what is shown.
+    const narrow = page.viewportSize()!.width < 1024
+    const changesView = /^(Today's dollars|Future dollars|How this is calculated|\d{4})/
+    await expect(page.getByRole('button', { disabled: false }).filter({ hasNotText: changesView })).toHaveText([
+      'Skip to results',
+      'Settings',
+      ...(narrow ? [/^Short from/] : []),
+      'Reload',
+    ])
 
     await page.getByRole('button', { name: 'Reload' }).click()
     await expect(sentence(page, NEWER_BODY)).toBeVisible()

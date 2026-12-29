@@ -1,28 +1,47 @@
 import { useState } from 'react'
+import { resetTheme } from '@/app/settings/theme'
 import { deleteAllData } from '@/data/deleteAll'
+import { resetDollarMode } from '@/features/firelab/viewStore'
 import { ConfirmDialog } from '@/shared/ConfirmDialog'
 import { ErrorNotice } from '@/shared/ErrorNotice'
 import { Button } from '@/shared/ui/button'
+import { showToast } from '@/shared/ui/toast'
 
 type Step = 'idle' | 'asking' | 'deleting' | 'waiting' | 'failed'
 
-/** `onPending` says when a deletion starts and ends, so nothing around it speaks of the data meanwhile. */
-export function DeleteAllData({ onPending }: { onPending?(pending: boolean): void }) {
+type Props = {
+  /** Says when a deletion starts and ends, so that nothing around it speaks of the data or closes meanwhile. */
+  onPending?(pending: boolean): void
+  /** Called only once the data is gone. This button may have left the screen by then. */
+  onDeleted?(): void
+}
+
+export function DeleteAllData({ onPending, onDeleted }: Props) {
   const [step, setStep] = useState<Step>('idle')
+  const [gone, setGone] = useState(false)
 
   async function remove() {
     setStep('deleting')
     onPending?.(true)
     const { ok } = await deleteAllData(() => setStep('waiting'))
+    setGone(ok)
     setStep(ok ? 'idle' : 'failed')
     onPending?.(false)
+    if (!ok) return
+    // Their stored choices are gone, so the screen goes back to the defaults too.
+    resetTheme()
+    resetDollarMode()
+    showToast('deleted', 'All FutureLab data was deleted.')
+    onDeleted?.()
   }
 
   return (
     <div className="flex flex-col items-start gap-2">
       <Button
         variant="outline"
-        className="text-destructive hover:text-destructive"
+        // Its label wraps where text is large and the screen narrow. The outline button's dark hover fill would leave
+        // this text below the contrast it needs.
+        className="h-auto min-h-9 py-1 whitespace-normal text-destructive hover:text-destructive dark:hover:bg-accent"
         onClick={() => setStep('asking')}
         disabled={step === 'deleting' || step === 'waiting'}
         focusableWhenDisabled
@@ -42,6 +61,8 @@ export function DeleteAllData({ onPending }: { onPending?(pending: boolean): voi
         destructive
         onConfirm={remove}
         onCancel={() => setStep('idle')}
+        // Once the data is gone, focus is the caller's to place.
+        finalFocus={!gone}
       />
     </div>
   )

@@ -115,6 +115,7 @@ test('deletes an unreadable plan by keyboard alone, and only FutureLab data', as
 
   await page.keyboard.press(tab)
   await page.keyboard.press(tab)
+  await page.keyboard.press(tab)
   await expect(deleteButton(page)).toBeFocused()
   await page.keyboard.press('Enter')
 
@@ -143,6 +144,7 @@ test('deletes an unreadable plan by keyboard alone, and only FutureLab data', as
 
   await expect(page.getByLabel('Birth month')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
+  await page.keyboard.press(tab)
   await page.keyboard.press(tab)
   await expect(page.getByLabel('Birth month')).toBeFocused()
 

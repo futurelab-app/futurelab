@@ -160,6 +160,21 @@
 @layer base {
   * {
     border-color: var(--border);
+    /* Room for whatever stays over an edge of the window, and for the focus outline. A margin on each target, and not
+       padding on the page, so that focusing something inside a sticky block does not scroll the page. */
+    scroll-margin-block: calc(var(--covered-top, 0px) + 8px) calc(var(--covered-bottom, 0px) + 8px);
+  }
+
+  /* A field's label sits above it, so a field takes more room at the top: enough for a label on two lines. */
+  input,
+  select,
+  textarea {
+    scroll-margin-top: calc(var(--covered-top, 0px) + 4rem);
+  }
+
+  [data-covers],
+  [data-covers] * {
+    scroll-margin-block: 0;
   }
 
   body {
@@ -184,6 +199,16 @@
   outline-offset: 2px;
 }
 
+/* A field with a sign in front looks like one control, so the outline goes around the group and not the input. */
+[data-slot='input-group'] > [data-slot='input-group-control']:focus-visible {
+  outline: none;
+}
+
+[data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 @media (pointer: coarse) {
   button,
   select,
@@ -200,6 +225,11 @@
   select,
   textarea {
     font-size: 1rem;
+  }
+
+  /* Its group is 44px high with a 1px border. */
+  input[data-slot='input-group-control'] {
+    min-height: 42px;
   }
 }
 

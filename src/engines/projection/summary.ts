@@ -33,7 +33,7 @@ export type YearRow = Omit<MonthRow, 'month'> & {
 }
 
 /** What to divide by. Flows happen at the start of the month. Growth, fees and balances are read at its end. */
-const divisors = (m: Projection['months'][number], mode: DollarMode) =>
+export const divisors = (m: Projection['months'][number], mode: DollarMode) =>
   mode === 'today' ? { flow: m.flowIndex, balance: m.balanceIndex } : { flow: 1, balance: 1 }
 
 /** One row per calendar year. Nothing is rounded here, so each figure is rounded once, when shown. */
