@@ -457,8 +457,8 @@ test('every field about you works by keyboard, and says "Saved" politely', async
   const stored = async () => (await storedPlan(page)).members[0]!
 
   await field(page, MONTH).focus()
+  // No Enter here: outside macOS, Chromium opens the list with it, and Tab then only closes the list.
   await page.keyboard.type('March')
-  await page.keyboard.press('Enter')
   await expect.poll(async () => (await stored()).birthMonth).toBe('1960-03')
   await expect(saved).toHaveCount(1)
 
