@@ -693,7 +693,15 @@ const hold = (page: Page, call: 'read' | 'locks') =>
     }
   }, call)
 
-const release = (page: Page) => page.evaluate(() => (window as unknown as { release(): void }).release())
+/** Lets the held answer through, once the app has asked for it. A release before that would hold it for good. */
+async function release(page: Page) {
+  await expect.poll(() => page.evaluate(() => 'release' in window)).toBe(true)
+  await page.evaluate(() => {
+    const held = window as unknown as { release?(): void }
+    held.release!()
+    delete held.release
+  })
+}
 
 test('says that it is checking and then restoring, and cannot be left while restoring', async ({ page }) => {
   await open(page)
