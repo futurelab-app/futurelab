@@ -284,6 +284,17 @@ export function useAutosave<T, E>(plan: PlanDoc, spec: ValueSpec<T, E>, controlI
     document.getElementById(controlId(view.error))?.focus()
   })
 
+  // A page that is closing does not wait for a write, so the browser asks first. Staying lets the save finish.
+  useEffect(() => {
+    if (!view.dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      autosave.flush()
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [autosave, view.dirty])
+
   const { type, reset, focus, blur, flush, keepMine, useTheirs } = autosave
   return { ...view, type, reset, focus, blur, flush, keepMine, useTheirs }
 }

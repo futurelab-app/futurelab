@@ -275,6 +275,38 @@ describe('a plan that cannot be read', () => {
     expect(app.getStorageState().status).toBe('unreadable')
   })
 
+  const failReads = (times: number) => {
+    const getAll = IDBObjectStore.prototype.getAll
+    let left = times
+    return vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...args) {
+      if (left-- > 0) throw new DOMException('Connection to storage was lost.', 'UnknownError')
+      return getAll.apply(this, args)
+    })
+  }
+
+  test('is not reported when storage fails once and the next read works', async () => {
+    const app = await tab()
+    await app.createPlan(starterPlan())
+    await app.openStorage()
+    const reads = failReads(1)
+
+    await expect(app.readPlanForScreen()).resolves.toEqual(starterPlan())
+
+    expect(reads).toHaveBeenCalledTimes(2)
+    expect(app.getStorageState()).toEqual({ status: 'ready', readOnly: false })
+  })
+
+  test('because storage keeps failing is reported as storage, with nothing said about the plan', async () => {
+    const app = await tab()
+    await app.createPlan(starterPlan())
+    await app.openStorage()
+    failReads(Infinity)
+
+    await app.readPlanForScreen()
+
+    expect(app.getStorageState()).toEqual({ status: 'unavailable', detail: 'UnknownError' })
+  })
+
   test('and was never read gives screens nothing, not an empty plan', async () => {
     await rawPut(damaged(), 10)
     const app = await tab()

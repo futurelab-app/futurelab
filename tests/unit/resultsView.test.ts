@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDoc } from '@/domain/plan'
+import { chartView } from '@/features/firelab/services/chartView'
 import { leftOverView, tableView, verdictView } from '@/features/firelab/services/resultsView'
 import type { DollarMode } from '@/engines/projection/summary'
 import { account, entered, expense, from, income, monthlyExpense, plan, project, starter } from './plans'
@@ -18,6 +19,28 @@ describe('the verdict', () => {
       support: 'Spending that is not covered is recorded, never borrowed.',
       compact: 'Short from December 2028 (age\u00a068) · Before tax',
     })
+  })
+
+  it('does not call a cent lost in splitting yearly pay into months running short', () => {
+    const even = plan(24, {
+      incomes: [income({ amountCents: 5_000_000 })],
+      expenses: [expense({ amountCents: 416_667 })],
+    })
+    const projection = project(even)
+
+    expect(projection.shortfalls.length).toBeGreaterThan(0)
+    expect(view(even).kind).toBe('lasts')
+    const { hasShortfall, years } = tableView(projection, 'future')
+    expect(hasShortfall).toBe(false)
+    expect(years.flatMap((year) => [year, ...year.months]).every((row) => row.shortfall === null)).toBe(true)
+    expect(chartView(even, projection, 'future', '')!.shortfallIndex).toBeNull()
+  })
+
+  it.each([
+    [49, 'lasts'],
+    [50, 'shortfall'],
+  ])('shows a month that is short by %i cents as "%s"', (cents, kind) => {
+    expect(view(plan(1, { expenses: [expense({ amountCents: cents })] })).kind).toBe(kind)
   })
 
   it('gives the shortfall total in future dollars', () => {

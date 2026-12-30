@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { useController, useForm, type Control } from 'react-hook-form'
 import { ageAt, monthIndex, toMonthKey } from '@/domain/months'
 import { birthYearLimits, isStartingAge, MAX_RETIREMENT_AGE, MIN_RETIREMENT_AGE } from '@/domain/plan'
@@ -11,11 +11,13 @@ import { FormField } from '@/shared/inputs/FormField'
 import { MoneyInput } from '@/shared/inputs/MoneyInput'
 import { MonthOptions } from '@/shared/inputs/MonthOptions'
 import { parseMoney, parseWholeNumber } from '@/shared/parse'
+import { Alert, AlertDescription, AlertTitle } from '@/shared/ui/alert'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { FieldGroup } from '@/shared/ui/field'
 import { Input } from '@/shared/ui/input'
 import { NativeSelect } from '@/shared/ui/native-select'
+import { useReadOnly } from '../services/planEditor'
 import { createPlanFromAnswers, currentMonth } from '../services/planning'
 
 const money = (label: string) =>
@@ -68,6 +70,12 @@ type Schema = ReturnType<typeof starterSchema>
 type Typed = z.input<Schema>
 type FieldsProps = { control: Control<Typed, unknown, z.output<Schema>> }
 
+/** How far this tab is with creating the plan. */
+export type Creation = 'none' | 'running' | 'created'
+
+// Nothing can be saved any more. The text stays readable and can be copied.
+const Locked = createContext(false)
+
 const BLANK: Typed = {
   birthMonth: '',
   birthYear: '',
@@ -95,10 +103,11 @@ function BirthMonth({ control }: FieldsProps) {
 
 function WholeNumber({ control, name, label }: FieldsProps & { name: 'birthYear' | 'retirementAge'; label: string }) {
   const { field, fieldState } = useController({ control, name })
+  const readOnly = useContext(Locked)
 
   return (
     <FormField id={name} label={label} error={fieldState.error?.message}>
-      {(ids) => <Input type="text" inputMode="numeric" autoComplete="off" {...ids} {...field} />}
+      {(ids) => <Input type="text" inputMode="numeric" autoComplete="off" readOnly={readOnly} {...ids} {...field} />}
     </FormField>
   )
 }
@@ -111,10 +120,11 @@ type AmountProps = FieldsProps & {
 
 function Amount({ control, name, label, helper }: AmountProps) {
   const { field, fieldState } = useController({ control, name })
+  const readOnly = useContext(Locked)
 
   return (
     <FormField id={name} label={label} helper={helper} error={fieldState.error?.message}>
-      {(ids) => <MoneyInput {...ids} {...field} />}
+      {(ids) => <MoneyInput readOnly={readOnly} {...ids} {...field} />}
     </FormField>
   )
 }
@@ -161,7 +171,14 @@ const GROUPS = [
   { key: 'yearly', Fields: YearlyAmounts },
 ]
 
-export function StarterForm({ onCreated }: { onCreated: () => void }) {
+type Props = {
+  /** Another tab created a plan while this form was being filled. */
+  createdElsewhere: boolean
+  onCreation(state: Creation): void
+}
+
+export function StarterForm({ createdElsewhere, onCreation }: Props) {
+  const locked = useReadOnly() || createdElsewhere
   const [schema] = useState(() => starterSchema(currentMonth()))
   const [failed, setFailed] = useState(false)
   const {
@@ -179,7 +196,9 @@ export function StarterForm({ onCreated }: { onCreated: () => void }) {
   })
 
   const save = handleSubmit(async (values) => {
+    if (locked) return
     setFailed(false)
+    onCreation('running')
     const { ok } = await createPlanFromAnswers({
       birthMonth: toMonthKey(monthIndex(Number(values.birthYear), Number(values.birthMonth))),
       retirementAge: values.retirementAge,
@@ -189,23 +208,36 @@ export function StarterForm({ onCreated }: { onCreated: () => void }) {
       yearlySpendingCents: values.spending,
     })
     setFailed(!ok)
-    if (ok) onCreated()
+    onCreation(ok ? 'created' : 'none')
   })
 
   return (
     <Card className="mx-auto mt-16 mb-16 max-w-120 gap-4 p-4 text-base sm:p-6">
       <h2 className="text-display wrap-anywhere">Start with made-up numbers</h2>
       <p>Six answers are enough for a first projection. You can change everything later.</p>
+      {createdElsewhere && (
+        <Alert>
+          <AlertTitle>A plan was created in another tab</AlertTitle>
+          <AlertDescription>
+            What you typed here can't be saved. Copy what you need, then reload to see that plan.
+          </AlertDescription>
+          <Button variant="outline" className="mt-2 justify-self-start" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        </Alert>
+      )}
       <form noValidate onSubmit={save} className="flex flex-col gap-4">
-        {GROUPS.map(({ key, Fields }) => (
-          <Fields key={key} control={control} />
-        ))}
-        {failed && (
+        <Locked value={locked}>
+          {GROUPS.map(({ key, Fields }) => (
+            <Fields key={key} control={control} />
+          ))}
+        </Locked>
+        {failed && !locked && (
           <ErrorNotice>
             Your plan was not saved. Free up device storage or check that site storage is allowed, then try again.
           </ErrorNotice>
         )}
-        <Button type="submit" disabled={isSubmitting}>
+        <Button type="submit" disabled={isSubmitting || locked}>
           {isSubmitting ? 'Creating your plan…' : 'Show my projection'}
         </Button>
       </form>

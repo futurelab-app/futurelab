@@ -1,7 +1,7 @@
 import { ageAt } from '@/domain/months'
 import type { Account, PlanDoc } from '@/domain/plan'
 import type { Projection } from '@/engines/projection/simulate'
-import { divisors, rollUpYears, type DollarMode } from '@/engines/projection/summary'
+import { divisors, rollUpYears, summarizeProjection, type DollarMode } from '@/engines/projection/summary'
 import { formatMoney, formatMonth, formatShortMonth } from '@/shared/format'
 import { age, nothingEntered } from './resultsView'
 
@@ -63,7 +63,7 @@ export function chartView(plan: PlanDoc, projection: Projection, mode: DollarMod
     monthLabels: rows.map((row) => formatShortMonth(row.month)),
     series: series.map(({ type, name, cents }) => ({ type, name, values: cents.map((value) => value / 100) })),
     retirementIndex: indexOf(projection.retirementMonth),
-    shortfallIndex: indexOf(projection.firstShortfallMonth),
+    shortfallIndex: indexOf(summarizeProjection(projection, mode).firstShortfallMonth),
     tooltip(index) {
       const row = rows[index]!
       const figures = [

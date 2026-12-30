@@ -143,7 +143,7 @@ export function tableView(projection: Projection, mode: DollarMode): TableView {
 
   return {
     heading: `Year by year, before tax, in ${mode === 'today' ? "today's" : 'future'} dollars`,
-    hasShortfall: projection.firstShortfallMonth !== null,
+    hasShortfall: summarizeProjection(projection, mode).firstShortfallMonth !== null,
     captions,
     years: rollUpYears(projection, mode).map((year) => ({
       ...tableRow(

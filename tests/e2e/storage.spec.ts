@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { otherTab, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
-import { RESULT, savedPlan } from './starter'
+import { answer, ANSWERS, createPlan, RESULT, savedPlan } from './starter'
 
 declare global {
   interface Window {
@@ -179,7 +179,10 @@ for (const { title, record, version } of newerVersions) {
       'Reload',
     ])
 
+    // The page looks the same before and after, so only the load event shows that it was replaced.
+    const reloaded = page.waitForEvent('load')
     await page.getByRole('button', { name: 'Reload' }).click()
+    await reloaded
     await expect(sentence(page, NEWER_BODY)).toBeVisible()
     await expect(sentence(page, RESULT)).toBeVisible()
     expect(await storedRecords(page)).toBe(before)
@@ -247,4 +250,60 @@ test('replaces a page without a plan after another tab upgrades the database', a
   await expect(heading(page, UPDATED)).toBeVisible()
   await expect(sentence(page, 'Reload to continue.')).toBeVisible()
   await expectNoPlanPage(page)
+})
+
+/** Every answer is still there to copy, and none can be typed over or sent. */
+async function expectLockedAnswers(page: Page) {
+  await expect(page.getByLabel('Birth month')).toHaveValue('1')
+  for (const [label, text] of [
+    ['Birth year', ANSWERS.birthYear],
+    ['Retirement age', ANSWERS.retirementAge],
+    ['Cash balance', ANSWERS.cash],
+    ['Yearly spending', ANSWERS.spending],
+  ] as const) {
+    await expect(page.getByLabel(label)).toHaveValue(text)
+    await expect(page.getByLabel(label)).not.toBeEditable()
+  }
+  await expect(page.getByRole('button', { name: 'Show my projection' })).toBeDisabled()
+}
+
+test('keeps a filled first form to copy from after another tab upgrades the database', async ({ context, page }) => {
+  await page.goto('./')
+  await answer(page, ANSWERS)
+
+  await upgradeFrom(await otherTab(context))
+
+  await expect(page.getByRole('alert').getByText(UPDATED, { exact: true })).toBeVisible()
+  await expect(
+    sentence(page, "Changes not saved in this tab can't be saved. Copy what you need, then reload."),
+  ).toBeVisible()
+  await expectLockedAnswers(page)
+})
+
+test('keeps a filled first form to copy from after another tab creates a plan', async ({ context, page }) => {
+  await context.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  await page.goto('./')
+  await answer(page, { ...ANSWERS, investments: '777' })
+  const other = await context.newPage()
+  await other.goto('./')
+  await createPlan(other)
+
+  await expect(page.getByRole('alert').getByText('A plan was created in another tab', { exact: true })).toBeVisible()
+  await expectLockedAnswers(page)
+  await expect(page.getByLabel('Investment balance')).toHaveValue('777')
+
+  await page.getByRole('button', { name: 'Reload' }).click()
+  await expect(sentence(page, RESULT)).toBeVisible()
+})
+
+test('shows the plan another tab creates when nothing was typed here', async ({ context, page }) => {
+  await context.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  await page.goto('./')
+  await expect(page.getByLabel('Birth month')).toBeVisible()
+  const other = await context.newPage()
+  await other.goto('./')
+  await createPlan(other)
+
+  await expect(sentence(page, RESULT)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show my projection' })).toHaveCount(0)
 })

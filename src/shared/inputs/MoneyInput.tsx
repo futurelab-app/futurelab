@@ -8,6 +8,7 @@ type MoneyInputProps = FieldIds & {
   value: string
   onChange(text: string): void
   onBlur?(): void
+  readOnly?: boolean
   name?: string
   ref?: Ref<HTMLInputElement>
 }

@@ -1,6 +1,14 @@
 import { CircleAlert } from 'lucide-react'
 import { useController, useWatch } from 'react-hook-form'
-import { FEE_LIMITS, NAME_LIMIT, openingBalanceCents, RETURN_LIMITS, type Account, type PlanDoc } from '@/domain/plan'
+import {
+  FEE_LIMITS,
+  NAME_LIMIT,
+  openingBalanceCents,
+  RETURN_LIMITS,
+  type Account,
+  type PlanDoc,
+  type Sourced,
+} from '@/domain/plan'
 import { z } from '@/domain/zod'
 import { formatAmount, formatRate } from '@/shared/format'
 import { moneyError, percentError } from '@/shared/inputs/errorText'
@@ -139,21 +147,23 @@ function Balance() {
   )
 }
 
+const NO_FEE: Sourced<number> = { value: 0, source: 'default' }
+
 type RateProps = {
   name: 'annualReturn' | 'annualFee'
   label: string
   /** What a blank field stands for. */
-  byDefault: number
+  assumed: Sourced<number>
 }
 
-function Rate({ name, label, byDefault }: RateProps) {
+function Rate({ name, label, assumed }: RateProps) {
   const { field, fieldState } = useController<Typed, RateProps['name']>({ name })
 
   return (
     <FormField
       id={`account-${name}`}
       label={label}
-      helper={`Leave blank to use ${formatRate(byDefault)}% (default).`}
+      helper={`Leave blank to use ${formatRate(assumed.value)}% (${assumed.source === 'default' ? 'default' : 'from your assumptions'}).`}
       error={fieldState.error?.message}
     >
       {(ids) => <PercentInput {...field} {...ids} />}
@@ -171,9 +181,9 @@ function Fields({ plan, cashOnly }: { plan: PlanDoc; cashOnly: boolean }) {
       <TypeChoice cashOnly={cashOnly} />
       <Name />
       <Balance />
-      <Rate name="annualReturn" label="Yearly return" byDefault={(cash ? cashReturn : investmentReturn).value} />
+      <Rate name="annualReturn" label="Yearly return" assumed={cash ? cashReturn : investmentReturn} />
       {/* The plan's fee is for investments. A cash account pays one only if it has its own. */}
-      <Rate name="annualFee" label="Yearly fee" byDefault={cash ? 0 : investmentFee.value} />
+      <Rate name="annualFee" label="Yearly fee" assumed={cash ? NO_FEE : investmentFee} />
     </>
   )
 }

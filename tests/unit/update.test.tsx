@@ -120,6 +120,17 @@ describe('updates', () => {
 
     expect(error).not.toHaveBeenCalled()
   })
+
+  it.each(['pointerdown', 'keydown'])('reports it again once a %s shows that the person stayed', async (use) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await openTab()
+
+    window.dispatchEvent(new Event('beforeunload'))
+    window.dispatchEvent(new Event(use))
+    registration.options.onRegisterError?.(new TypeError('load failed'))
+
+    expect(error).toHaveBeenCalledOnce()
+  })
 })
 
 describe('applying an update', () => {

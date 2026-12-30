@@ -9,6 +9,7 @@ import { UpdateBar } from '@/app/update/UpdateBar'
 import { getStorageState, hasPlanOnScreen, openStorage, subscribeStorageState } from '@/data/storageState'
 import { FirelabPage } from '@/features/firelab/FirelabPage'
 import { coverEdge } from '@/shared/coveredEdges'
+import { useHasDraft } from '@/shared/drafts'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Toaster } from '@/shared/ui/toast'
 
@@ -20,6 +21,7 @@ const coverBottom = (dock: HTMLDivElement | null) => (dock ? coverEdge('bottom',
 
 export function App() {
   const storage = useStorageState()
+  const hasDraft = useHasDraft()
 
   useEffect(() => {
     void openStorage()
@@ -27,7 +29,8 @@ export function App() {
   }, [])
 
   // A tab whose database was upgraded elsewhere keeps its page, so that text typed there can still be copied.
-  const showPage = storage.status === 'ready' || (storage.status === 'updatedElsewhere' && hasPlanOnScreen())
+  const showPage =
+    storage.status === 'ready' || (storage.status === 'updatedElsewhere' && (hasPlanOnScreen() || hasDraft))
   const readOnly = storage.status === 'ready' && storage.readOnly
   const notice = storage.status === 'updatedElsewhere' ? storage.status : readOnly ? 'readOnly' : null
 

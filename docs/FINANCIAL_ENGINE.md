@@ -130,6 +130,8 @@ When the money runs out, expenses earlier in the plan's list are paid first. Wit
 
 Spending that no account can cover is a shortfall. It is not borrowed, not owed in later months and earns no interest. No account goes below zero.
 
+The projection records every cent of a shortfall. The verdict, chart and table show a month as short only when at least 50 cents is missing, because splitting yearly amounts into months can leave income a cent below spending. Months below that count as zero in the totals shown.
+
 Example H1: $1,000 of cash and $400 of spending a month closes at $600, $200, $0 and $0, with shortfalls of $200 in the third month and $400 in the fourth, $600 in total.
 
 So $400 of spending that cannot be paid in one month takes nothing from $1,000 received in the next.

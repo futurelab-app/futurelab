@@ -181,6 +181,54 @@ test('saves as soon as the page is hidden, without waiting for typing to pause',
   expect((await storedPlan(page)).assumptions.investmentReturn!.value).toBe(0.04)
 })
 
+test('asks before a typed value that is not saved yet is lost with the page, and saves it for whoever stays', async ({
+  page,
+}) => {
+  await openPlan(page)
+  await showSide(page, 'Plan')
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked++
+    expect(dialog.type()).toBe('beforeunload')
+    void dialog.dismiss()
+  })
+  await field(page, RETURN).fill('4')
+  await page.close({ runBeforeUnload: true })
+
+  await expect.poll(() => asked).toBe(1)
+  await expect.poll(async () => (await storedPlan(page)).assumptions.investmentReturn!.value).toBe(0.04)
+
+  // With everything saved, leaving asks nothing.
+  await expect(sentence(page, 'Saved')).toBeVisible()
+  await page.reload()
+  await showSide(page, 'Plan')
+  await expect(field(page, RETURN)).toHaveValue('4')
+  expect(asked).toBe(1)
+})
+
+test('a birth date moves a plan-to age that is still the default, and never one that was entered', async ({ page }) => {
+  await openPlan(page)
+  await showSide(page, 'Plan')
+  const endAge = async () => (await storedPlan(page)).members[0]!.endAge
+
+  // 97 years old, so the default is one year more.
+  await change(page, YEAR, '1930')
+  await expect.poll(endAge).toEqual({ value: 98, source: 'default' })
+  await showSide(page, 'Plan')
+  await change(page, YEAR, '1960')
+  await expect.poll(endAge).toEqual({ value: 95, source: 'default' })
+
+  await showSide(page, 'Plan')
+  await change(page, END_AGE, '94')
+  await expect.poll(endAge).toEqual({ value: 94, source: 'entered' })
+  await showSide(page, 'Plan')
+  await change(page, YEAR, '1930')
+  await expect(
+    sentence(page, 'With this birth date you are 97, and the plan ends at age 94. Raise Plan to age first.'),
+  ).toBeVisible()
+  expect(await endAge()).toEqual({ value: 94, source: 'entered' })
+})
+
 test('works by keyboard, and says "Saved" politely', async ({ page, browserName }) => {
   await openPlan(page)
   await showSide(page, 'Plan')
@@ -415,8 +463,6 @@ test('saves the birth month and year together, only when both are valid', async 
   for (const [year, message] of [
     ['', 'Enter birth year.'],
     ['1900', BIRTH_YEAR_RANGE],
-    // In range, but 96 years old, and the plan ends at 95.
-    ['1930', 'With this birth date you are 96, and the plan ends at age 95. Raise Plan to age first.'],
   ] as const) {
     await field(page, MONTH).selectOption({ label: 'March' })
     await change(page, YEAR, year)

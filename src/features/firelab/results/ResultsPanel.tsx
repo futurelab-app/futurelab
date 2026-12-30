@@ -41,7 +41,9 @@ export function ResultsPanel({ plan, outcome, ref }: Props) {
           {!outcome.ok && (
             <div className="flex flex-col items-start gap-4">
               {outcome.reason === 'too-large' ? (
-                <ErrorNotice>These numbers grow too large to calculate. Check your returns and amounts.</ErrorNotice>
+                <ErrorNotice>
+                  These numbers grow too large to calculate. Check your inflation, growth rates, returns and amounts.
+                </ErrorNotice>
               ) : (
                 <>
                   <ErrorNotice>The projection couldn't be calculated. Your saved plan is unchanged.</ErrorNotice>

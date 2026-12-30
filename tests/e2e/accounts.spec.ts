@@ -209,7 +209,9 @@ test("keeps an account's own rate when the plan's rate changes to differ from it
   await showSide(page, 'Plan')
   await editButton(page, 'Investments').click()
   await expect(field(page, 'Yearly return')).toHaveValue('6')
-  await expect(field(page, 'Yearly return')).toHaveAccessibleDescription('Leave blank to use 4% (default).')
+  await expect(field(page, 'Yearly return')).toHaveAccessibleDescription(
+    'Leave blank to use 4% (from your assumptions).',
+  )
 })
 
 test('shows cash at 0%, a zero balance as $0, and which account takes unspent income', async ({ page }) => {

@@ -483,7 +483,7 @@ test('turns the switch off and shows no table or notes when there are no results
   await create(page, { ...ANSWERS, birthYear: '2011', investments: '1,000,000,000,000' })
 
   await expect(page.getByRole('alert')).toHaveText(
-    'These numbers grow too large to calculate. Check your returns and amounts.',
+    'These numbers grow too large to calculate. Check your inflation, growth rates, returns and amounts.',
   )
   await expect(todays(page)).toBeDisabled()
   await expect(future(page)).toBeDisabled()

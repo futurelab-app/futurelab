@@ -130,7 +130,9 @@ function onLoadError(): void {
 export function startUpdates(): void {
   // WebKit fails a registration that is still loading when the page is reloaded or left.
   // Only beforeunload fires early enough to tell that apart from a worker that cannot load.
-  window.addEventListener('beforeunload', () => (leaving = true), { once: true })
+  window.addEventListener('beforeunload', () => (leaving = true))
+  // A person can choose to stay. Using the page again shows that they did.
+  for (const use of ['pointerdown', 'keydown']) window.addEventListener(use, () => (leaving = false), { capture: true })
   window.addEventListener('vite:preloadError', onLoadError)
   document.addEventListener('visibilitychange', checkForUpdate)
   channel = new BroadcastChannel('futurelab-update')

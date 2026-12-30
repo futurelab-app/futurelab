@@ -266,7 +266,7 @@ describe('yearly rows', () => {
             incomeCents: m.incomeCents / flow,
             spendingCents: m.spendingCents / flow,
             leftOverCents: (m.incomeCents - m.spendingCents) / flow,
-            shortfallCents: m.shortfallCents / flow,
+            shortfallCents: m.shortfallCents < 50 ? 0 : m.shortfallCents / flow,
             growthAfterFeesCents: (m.growthCents - m.feeCents) / balance,
             cashCents: sum(m.closingCents.filter((_, i) => cashAccount[i])) / balance,
             investmentCents: sum(m.closingCents.filter((_, i) => !cashAccount[i])) / balance,

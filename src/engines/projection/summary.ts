@@ -3,6 +3,16 @@ import type { Projection } from './simulate'
 
 export type DollarMode = 'today' | 'future'
 
+/**
+ * The least a month can be short before it is shown. Splitting a yearly amount into months can leave income a cent
+ * below spending, and that is not money running short. The projection itself records every cent.
+ */
+export const SHOWN_SHORTFALL_CENTS = 50
+
+type Month = Projection['months'][number]
+
+const shownShortfall = (m: Month) => (m.shortfallCents >= SHOWN_SHORTFALL_CENTS ? m.shortfallCents : 0)
+
 export type ProjectionSummary = {
   firstShortfallMonth: number | null
   shortfallAge: number | null
@@ -33,7 +43,7 @@ export type YearRow = Omit<MonthRow, 'month'> & {
 }
 
 /** What to divide by. Flows happen at the start of the month. Growth, fees and balances are read at its end. */
-export const divisors = (m: Projection['months'][number], mode: DollarMode) =>
+export const divisors = (m: Month, mode: DollarMode) =>
   mode === 'today' ? { flow: m.flowIndex, balance: m.balanceIndex } : { flow: 1, balance: 1 }
 
 /** One row per calendar year. Nothing is rounded here, so each figure is rounded once, when shown. */
@@ -49,7 +59,7 @@ export function rollUpYears(p: Projection, mode: DollarMode): YearRow[] {
       incomeCents: m.incomeCents / flow,
       spendingCents: m.spendingCents / flow,
       leftOverCents: (m.incomeCents - m.spendingCents) / flow,
-      shortfallCents: m.shortfallCents / flow,
+      shortfallCents: shownShortfall(m) / flow,
       growthAfterFeesCents: (m.growthCents - m.feeCents) / balance,
       cashCents: cash / balance,
       investmentCents: (m.netWorthCents - cash) / balance,
@@ -81,10 +91,11 @@ export function rollUpYears(p: Projection, mode: DollarMode): YearRow[] {
 
 export function summarizeProjection(p: Projection, mode: DollarMode): ProjectionSummary {
   const last = p.months[p.months.length - 1]!
+  const firstShortfallMonth = p.months.find((m) => shownShortfall(m) > 0)?.month ?? null
   return {
-    firstShortfallMonth: p.firstShortfallMonth,
-    shortfallAge: p.firstShortfallMonth === null ? null : ageAt(p.birthMonth, p.firstShortfallMonth),
-    shortfallCents: p.months.reduce((sum, m) => sum + m.shortfallCents / divisors(m, mode).flow, 0),
+    firstShortfallMonth,
+    shortfallAge: firstShortfallMonth === null ? null : ageAt(p.birthMonth, firstShortfallMonth),
+    shortfallCents: p.months.reduce((sum, m) => sum + shownShortfall(m) / divisors(m, mode).flow, 0),
     finalNetWorthCents: last.netWorthCents / divisors(last, mode).balance,
     endAge: ageAt(p.birthMonth, p.endMonth),
   }

@@ -4,7 +4,7 @@ import { answer, ANSWERS, createPlan, RESULT, submit } from './starter'
 
 const COMPACT = 'Short from December 2028 (age 68) · Before tax'
 const SKIP = 'Skip to results'
-const TOO_LARGE = 'These numbers grow too large to calculate. Check your returns and amounts.'
+const TOO_LARGE = 'These numbers grow too large to calculate. Check your inflation, growth rates, returns and amounts.'
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
 const compact = (page: Page) => page.getByRole('button', { name: COMPACT, exact: true })

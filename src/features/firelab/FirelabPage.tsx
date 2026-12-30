@@ -2,6 +2,7 @@ import { cn } from 'cn'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { PlanDoc } from '@/domain/plan'
+import { useHasDraft } from '@/shared/drafts'
 import { StickySlot, useSkipLink } from '@/shared/ShellSlots'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs'
@@ -12,17 +13,29 @@ import { preloadChart } from './results/ChartSection'
 import { CompactVerdict } from './results/CompactVerdict'
 import { ResultsPanel, ResultsSkeleton } from './results/ResultsPanel'
 import { usePlan, useProjection } from './services/planning'
-import { StarterForm } from './starter/StarterForm'
+import { StarterForm, type Creation } from './starter/StarterForm'
 
 export function FirelabPage() {
   const state = usePlan()
-  const [created, setCreated] = useState(false)
+  const hasDraft = useHasDraft()
+  const [onStarter, setOnStarter] = useState(false)
+  const [creation, setCreation] = useState<Creation>('none')
 
   // Once, on the starter form too: a first visit can go offline before there is a plan to draw.
   useEffect(() => preloadChart(), [])
 
-  if (state.status === 'none') return <StarterForm onCreated={() => setCreated(true)} />
-  if (state.status === 'ready') return <PlanAndResults plan={state.plan} created={created} />
+  // A plan that this tab did not create leaves a filled form in place, so that what was typed can be copied.
+  const showStarter = state.status === 'none' || (onStarter && hasDraft && creation !== 'created')
+  if (state.status !== 'loading' && showStarter !== onStarter) {
+    setOnStarter(showStarter)
+    if (showStarter) setCreation('none')
+  }
+
+  if (state.status !== 'loading' && showStarter) {
+    const createdElsewhere = state.status === 'ready' && creation === 'none'
+    return <StarterForm createdElsewhere={createdElsewhere} onCreation={setCreation} />
+  }
+  if (state.status === 'ready') return <PlanAndResults plan={state.plan} created={creation === 'created'} />
 
   return (
     <>

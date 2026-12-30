@@ -3,6 +3,7 @@ import { ageAt, monthIndex, toMonthIndex, toMonthKey } from '@/domain/months'
 import {
   ageAtStart,
   birthYearLimits,
+  defaultEndAge,
   isStartingAge,
   MAX_RETIREMENT_AGE,
   MIN_RETIREMENT_AGE,
@@ -49,13 +50,21 @@ const birthDate: ValueSpec<Birth, BirthErrors> = {
     const born = monthIndex(year.value, Number(typed.month))
     const age = ageAt(born, start)
     if (!isStartingAge(age)) return refuse({ year: birthYearError(start) })
-    const endAge = plan.members[0]!.endAge.value
-    if (age >= endAge) {
+    const { endAge } = plan.members[0]!
+    if (endAge.source === 'entered' && age >= endAge.value) {
       return refuse({
-        year: `With this birth date you are ${age}, and the plan ends at age ${endAge}. Raise Plan to age first.`,
+        year: `With this birth date you are ${age}, and the plan ends at age ${endAge.value}. Raise Plan to age first.`,
       })
     }
-    return { ok: true, apply: (stored) => changeMember(stored, { birthMonth: toMonthKey(born) }) }
+    return {
+      ok: true,
+      apply: (stored) => {
+        const saved = stored.members[0]!.endAge
+        // The default depends on the age, so it moves with the birth date.
+        const endAge = saved.source === 'default' ? { ...saved, value: defaultEndAge(age) } : saved
+        return changeMember(stored, { birthMonth: toMonthKey(born), endAge })
+      },
+    }
   },
 }
 

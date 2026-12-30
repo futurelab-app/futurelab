@@ -11,7 +11,7 @@ export type StorageState =
   | { status: 'updatedElsewhere' }
   | { status: 'deletedElsewhere' }
 
-// Errors that mean the browser gives no storage. Any other failure to open is stored data that could not be upgraded.
+// Errors that mean the browser gives no storage. Any other failure is about the stored data itself.
 const NO_STORAGE = [
   'SecurityError',
   'InvalidStateError',
@@ -72,6 +72,11 @@ watchDatabase({
 // Only the name, because an error message can quote what was stored.
 const errorName = (error: unknown) => (error as Error | null)?.name ?? 'UnknownError'
 
+function reportFailure(error: unknown): void {
+  const detail = errorName(error)
+  change({ status: NO_STORAGE.includes(detail) ? 'unavailable' : 'unreadable', detail })
+}
+
 /** Read at startup and again later, because the browser can reopen the database after another version changed it. */
 async function read(): Promise<{ plan: PlanDoc | null; readOnly: boolean }> {
   const stored = await readStoredPlan()
@@ -85,8 +90,7 @@ async function load(): Promise<void> {
   try {
     await db.open()
   } catch (error) {
-    const detail = errorName(error)
-    change({ status: NO_STORAGE.includes(detail) ? 'unavailable' : 'unreadable', detail })
+    reportFailure(error)
     return
   }
   try {
@@ -94,7 +98,7 @@ async function load(): Promise<void> {
     lastPlan = plan
     change({ status: 'ready', readOnly })
   } catch (error) {
-    change({ status: 'unreadable', detail: errorName(error) })
+    reportFailure(error)
   }
 }
 
@@ -126,11 +130,18 @@ export async function reopenAfterDeletion(deleted: boolean): Promise<void> {
   await openStorage()
 }
 
+/** One failed read can pass, and reporting it would take the page and any text typed there off the screen. */
+const readAgainIfStorageFails = () =>
+  read().catch((error: unknown) => {
+    if (NO_STORAGE.includes(errorName(error))) return read()
+    throw error
+  })
+
 /** The plan for the screens. A failed read changes the state and never looks like an empty app. */
 export async function readPlanForScreen(): Promise<PlanDoc | null | undefined> {
   if (closedElsewhere()) return lastPlan
   try {
-    const { plan, readOnly } = await read()
+    const { plan, readOnly } = await readAgainIfStorageFails()
     // Deleting here starts over, so a plan that has gone was deleted by another tab.
     // A page that the browser set aside for going back hears of that in no other way.
     if (lastPlan && !plan) {
@@ -141,7 +152,7 @@ export async function readPlanForScreen(): Promise<PlanDoc | null | undefined> {
     lastPlan = plan
     if (readOnly && state.status === 'ready' && !state.readOnly) change({ status: 'ready', readOnly })
   } catch (error) {
-    change({ status: 'unreadable', detail: errorName(error) })
+    reportFailure(error)
   }
   return lastPlan
 }
