@@ -21,7 +21,8 @@ export type ChartView = {
   /** Positions in monthLabels, or null when the month is outside the plan. */
   retirementIndex: number | null
   shortfallIndex: number | null
-  tooltip(index: number): { title: string; rows: { label: string; value: string }[] }
+  /** Null for a month past the end: the chart can still ask for one after a change made the plan shorter. */
+  tooltip(index: number): { title: string; rows: { label: string; value: string }[] } | null
 }
 
 // One series for each type of account. The lowest layer is at the bottom of the stack.
@@ -65,7 +66,8 @@ export function chartView(plan: PlanDoc, projection: Projection, mode: DollarMod
     retirementIndex: indexOf(projection.retirementMonth),
     shortfallIndex: indexOf(summarizeProjection(projection, mode).firstShortfallMonth),
     tooltip(index) {
-      const row = rows[index]!
+      const row = rows[index]
+      if (!row) return null
       const figures = [
         ...series.map(({ name, cents }) => ({ label: name, value: formatMoney(cents[index]!) })),
         { label: 'Net worth', value: formatMoney(row.netWorthCents) },

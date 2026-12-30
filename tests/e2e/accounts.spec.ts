@@ -331,7 +331,7 @@ test('asks before the page is left only while there are typed changes', async ({
   await field(page, 'Name').fill('Wallet')
   await expect.poll(warns).toBe(true)
   await save(page)
-  expect(await warns()).toBe(false)
+  await expect.poll(warns).toBe(false)
 })
 
 test('keeps the entry when another tab saved first', async ({ context, page }) => {

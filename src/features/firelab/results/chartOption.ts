@@ -47,7 +47,7 @@ const compactMoney = new Intl.NumberFormat('en-US', {
 })
 
 /** Built as elements with text only, as the security policy blocks styles written into HTML. */
-function tooltipNode({ title, rows }: ReturnType<ChartView['tooltip']>): HTMLElement {
+function tooltipNode({ title, rows }: NonNullable<ReturnType<ChartView['tooltip']>>): HTMLElement {
   const element = (tag: string, className: string, text?: string) => {
     const made = document.createElement(tag)
     made.className = className
@@ -165,7 +165,10 @@ export function chartOption(
       borderColor: colors.grid,
       textStyle: { ...text, color: colors.text },
       axisPointer: { lineStyle: { color: colors.mutedText } },
-      formatter: (items) => tooltipNode(view.tooltip((Array.isArray(items) ? items[0]! : items).dataIndex)),
+      formatter: (items) => {
+        const content = view.tooltip((Array.isArray(items) ? items[0]! : items).dataIndex)
+        return content ? tooltipNode(content) : ''
+      },
     },
     series: view.series.map(({ type, name, values }, index) => ({
       id: type,

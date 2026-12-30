@@ -70,16 +70,22 @@ const expectFitted = (page: Page) =>
     )
     .toEqual([0, 0, true])
 
-/** Hovers, or taps on a touch screen, at a point given as a share of the chart's size. */
-async function point(page: Page, across: number, hasTouch: boolean) {
-  await chart(page).scrollIntoViewIfNeeded()
-  const { width, height } = (await chart(page).boundingBox())!
-  const position = { x: width * across, y: height * 0.6 }
-  if (hasTouch) await chart(page).tap({ position })
-  else await chart(page).hover({ position })
-}
-
 const TITLE = /^[A-Z][a-z]+ (\d{4}) · age\s\d+$/
+
+/**
+ * Hovers, or taps on a touch screen, at a point given as a share of the chart's size, until the tooltip shows. A chart
+ * that is still being drawn can miss the first try.
+ */
+async function point(page: Page, across: number, hasTouch: boolean) {
+  await expect(async () => {
+    await chart(page).scrollIntoViewIfNeeded()
+    const { width, height } = (await chart(page).boundingBox())!
+    const position = { x: width * across, y: height * 0.6 }
+    if (hasTouch) await chart(page).tap({ position })
+    else await chart(page).hover({ position })
+    await expect(chart(page).getByText(TITLE)).toBeVisible({ timeout: 1000 })
+  }).toPass()
+}
 
 test('draws both areas in the colors of the theme, under the verdict and over the table', async ({ page }) => {
   await create(page)
@@ -148,6 +154,25 @@ test('shows on hover or tap the same figures as the table', async ({ page, hasTo
     await expect(figure('Cash').last()).toHaveText(cells.at(-2)!)
     await expect(figure('Net worth')).toHaveText(cells[0]!)
   }
+})
+
+test('keeps working when the plan gets shorter than the month under the pointer', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await create(page)
+  await expectDrawn(page)
+  await point(page, 0.85, hasTouch!)
+  const title = chart(page).getByText(TITLE)
+  await expect(title).toBeVisible()
+
+  // The pointer stays where it is.
+  const age = page.getByRole('textbox', { name: 'Plan to age', exact: true })
+  await age.fill('62')
+  await age.blur()
+  await expect(chart(page)).toHaveAccessibleName(/^Net worth by month, 2027 to 205[34]\./)
+  await page.clock.runFor(1000)
+
+  await point(page, 0.4, hasTouch!)
+  await expect(title).toHaveText(/ 20[34]\d/)
 })
 
 test('keeps its size through resizing and through a hidden tab', async ({ page }) => {

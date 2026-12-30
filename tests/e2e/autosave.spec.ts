@@ -192,6 +192,9 @@ test('asks before a typed value that is not saved yet is lost with the page, and
     expect(dialog.type()).toBe('beforeunload')
     void dialog.dismiss()
   })
+  // Time stands still from here, so the value cannot be saved before the page is asked to close.
+  await page.clock.install()
+  await page.clock.pauseAt(new Date('2027-02-01T12:00:00'))
   await field(page, RETURN).fill('4')
   await page.close({ runBeforeUnload: true })
 
@@ -200,6 +203,7 @@ test('asks before a typed value that is not saved yet is lost with the page, and
 
   // With everything saved, leaving asks nothing.
   await expect(sentence(page, 'Saved')).toBeVisible()
+  await page.clock.resume()
   await page.reload()
   await showSide(page, 'Plan')
   await expect(field(page, RETURN)).toHaveValue('4')

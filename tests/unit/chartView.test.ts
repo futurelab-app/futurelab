@@ -123,7 +123,7 @@ describe('the words around the chart', () => {
           ['Net worth', row.netWorth],
           ...(row.shortfall === null ? [] : [['Shortfall', row.shortfall]]),
         ]
-        expect(chart.tooltip(index).rows.map(({ label, value }) => [label, value])).toEqual(expected)
+        expect(chart.tooltip(index)!.rows.map(({ label, value }) => [label, value])).toEqual(expected)
       }
     }
   })
@@ -131,8 +131,9 @@ describe('the words around the chart', () => {
   it('title a tooltip with the month and the age in it', () => {
     const chart = view()!
 
-    expect(chart.tooltip(0).title).toBe('January 2027 · age\u00a067')
-    expect(chart.tooltip(23).title).toBe('December 2028 · age\u00a068')
+    expect(chart.tooltip(0)!.title).toBe('January 2027 · age\u00a067')
+    expect(chart.tooltip(23)!.title).toBe('December 2028 · age\u00a068')
+    expect(chart.tooltip(chart.monthLabels.length)).toBeNull()
   })
 })
 
