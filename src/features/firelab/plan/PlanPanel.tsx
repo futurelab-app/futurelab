@@ -5,12 +5,18 @@ import { Accounts } from './Accounts'
 import { Assumptions } from './Assumptions'
 import { Expenses } from './Expenses'
 import { Income } from './Income'
+import { Loans } from './Loans'
+import { Property } from './Property'
+import { SavingsOrder } from './SavingsOrder'
 
 export function PlanPanel({ plan }: { plan: PlanDoc }) {
   return (
     <div className="flex flex-col gap-8">
       <AboutYou plan={plan} />
       <Accounts plan={plan} />
+      <SavingsOrder plan={plan} />
+      <Property plan={plan} />
+      <Loans plan={plan} />
       <Income plan={plan} />
       <Expenses plan={plan} />
       <Assumptions plan={plan} />

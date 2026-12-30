@@ -4,10 +4,11 @@ import type { Income, PlanDoc } from '@/domain/plan'
 import { FieldLegend, FieldSet } from '@/shared/ui/field'
 import { Label } from '@/shared/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/radio-group'
+import { joinNames, savingsStoppingWith } from '../services/contributionView'
 import { AmountFields, NameField } from './AmountFields'
 import { incomeSchema, typedIncome, type IncomeTyped } from './cashFlowForm'
 import { DateRefEditor } from './DateRefEditor'
-import { ItemForm, type Closing } from './ItemForm'
+import { DELETE_BODY, ItemForm, type Closing } from './ItemForm'
 
 const KINDS: { value: Income['kind']; label: string }[] = [
   { value: 'salary', label: 'Salary' },
@@ -89,6 +90,12 @@ const remove = (plan: PlanDoc, id: string): PlanDoc => ({
 type IncomeFormProps = { plan: PlanDoc; income: Income | null; onClose(closing?: Closing): void }
 
 export function IncomeForm({ plan, income, onClose }: IncomeFormProps) {
+  const stopping = income ? savingsStoppingWith(plan, income.id) : []
+  const warning =
+    income && stopping.length
+      ? `Savings that stop with ${income.name} will no longer be counted: ${joinNames(stopping)}. `
+      : ''
+
   return (
     <ItemForm
       kind="income"
@@ -96,9 +103,14 @@ export function IncomeForm({ plan, income, onClose }: IncomeFormProps) {
       revision={plan.revision}
       schema={incomeSchema(plan, income)}
       defaultValues={typedIncome(plan, income)}
-      toItem={(values, id): Income => ({ ...values, id, ownerId: income?.ownerId ?? plan.members[0]!.id })}
+      toItem={(values, id): Income => ({
+        ...values,
+        id,
+        ownerId: income?.ownerId ?? plan.members[0]!.id,
+      })}
       put={put}
       remove={remove}
+      deleteBody={warning + DELETE_BODY}
       onClose={onClose}
     >
       <Fields plan={plan} />

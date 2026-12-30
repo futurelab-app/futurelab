@@ -26,6 +26,10 @@ const useViewStore = create<ViewState>()((set) => ({
   },
 }))
 
+export const currentDollarMode = (): DollarMode => useViewStore.getState().mode
+
+export const setDollarMode = (mode: DollarMode): void => useViewStore.getState().setMode(mode)
+
 /** Back to the default on screen, without storing it, for when everything stored has just been deleted. */
 export function resetDollarMode(): void {
   useViewStore.setState({ mode: 'today' })

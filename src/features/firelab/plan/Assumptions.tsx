@@ -172,7 +172,7 @@ export function Assumptions({ plan }: { plan: PlanDoc }) {
               canReset={!byDefault}
               quote={(saved) => `${saved}%`}
             >
-              {(control) => <PercentInput {...control} />}
+              {(control) => <PercentInput {...control} signed={key !== 'investmentFee'} />}
             </AutosaveField>
             {key === 'inflation' && <AboveInflation plan={plan} />}
           </div>

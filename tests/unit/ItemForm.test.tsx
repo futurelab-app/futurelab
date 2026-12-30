@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Expense, PlanDoc } from '@/domain/plan'
 import { z } from '@/domain/zod'
 import { expense, starter } from './plans'
-import { closeAndDeleteAll, tab } from './tabs'
+import { closeAndDeleteAll, connect, tab } from './tabs'
 
 const ELSEWHERE = 'This plan changed in another tab. Your entry is still here.'
 const DELETED = 'This item was deleted in another tab.'
@@ -39,7 +39,7 @@ function NameField() {
 }
 
 /** A tab showing the expenses of a saved plan, which starts with "Rent" and "Travel". */
-async function openScreen() {
+async function openScreen(deleteBody?: string, clashes?: (latest: PlanDoc) => boolean) {
   const app = await tab()
   const plan = starter({ cashCents: 100_000 })
   await app.createPlan({
@@ -73,6 +73,8 @@ async function openScreen() {
             toItem={({ name }, id) => ({ ...(item ?? expense()), id, name })}
             put={put}
             remove={remove}
+            deleteBody={deleteBody}
+            clashes={clashes}
             onClose={close}
           >
             <NameField />
@@ -106,6 +108,20 @@ async function fromAnotherTab(change: (plan: PlanDoc) => PlanDoc) {
   const other = await tab()
   const plan = (await other.readPlan())!
   expect((await other.savePlan(change(plan), plan.revision)).ok).toBe(true)
+}
+
+/** Keeps a write open on the plan table, so that every later read and write waits until it is released. */
+async function holdPlans() {
+  const database = await connect(indexedDB.open('futurelab'))
+  let held = true
+  const store = database.transaction('plans', 'readwrite').objectStore('plans')
+  const spin = () => {
+    if (held) store.count().onsuccess = spin
+  }
+  spin()
+  return () => {
+    held = false
+  }
 }
 
 const renameTravel = (plan: PlanDoc) => put(plan, { ...plan.expenses[1]!, name: 'Holidays' })
@@ -147,6 +163,36 @@ describe('the item list', () => {
   })
 })
 
+describe('a full list', () => {
+  it.each([
+    ['account', 'accounts', 100],
+    ['income', 'incomes', 100],
+    ['expense', 'expenses', 300],
+    ['property', 'properties', 50],
+    ['loan', 'loans', 50],
+  ] as const)('gives the limit of the %s list as the reason its button is off', async (kind, plural, limit) => {
+    const { ItemList } = await import('@/features/firelab/plan/ItemList')
+    const list = (count: number) => (
+      <ItemList
+        kind={kind}
+        items={Array.from({ length: count }, (_, index) => ({ id: `${index}`, name: `Item ${index}` }))}
+        empty={null}
+        row={() => null}
+        form={() => null}
+      />
+    )
+    const { rerender } = render(list(limit - 1))
+    expect(button(`Add ${kind}`)).not.toHaveAccessibleDescription()
+
+    rerender(list(limit))
+
+    expect(button(`Add ${kind}`)).toHaveAttribute('aria-disabled', 'true')
+    expect(button(`Add ${kind}`)).toHaveAccessibleDescription(
+      `You have reached the limit of ${limit} ${plural}. Delete one to add another.`,
+    )
+  })
+})
+
 describe('the item form', () => {
   it('saves only on Save, closes, and returns focus to the row', async () => {
     const app = await openScreen()
@@ -158,6 +204,37 @@ describe('the item form', () => {
     await waitFor(noForm)
     expect(await names(app)).toEqual(['Mortgage', 'Travel'])
     await waitFor(() => expect(document.activeElement).toBe(button('Edit Mortgage')))
+  })
+
+  it('writes once for a double press on Save, and is busy while it writes', async () => {
+    const app = await openScreen()
+    await app.user.click(button('Add expense'))
+    await app.user.keyboard('Food')
+    const release = await holdPlans()
+    const writes = vi.spyOn(IDBObjectStore.prototype, 'put')
+
+    await app.user.dblClick(button('Save expense'))
+
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(button('Cancel')).toBeDisabled()
+    release()
+    await waitFor(noForm)
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(await names(app)).toEqual(['Rent', 'Travel', 'Food'])
+  })
+
+  it.each([
+    [undefined, "The projection updates right away. This can't be undone."],
+    ['What you add to it stops.', 'What you add to it stops.'],
+  ])('asks before deleting, with the text the caller gives: %s', async (given, shown) => {
+    const app = await openScreen(given)
+    await edit(app, 'Rent')
+
+    await app.user.click(button('Delete expense'))
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Rent?' })
+    expect(within(dialog).getByText(shown)).toBeVisible()
+    await app.user.click(within(dialog).getByRole('button', { name: 'Keep it' }))
   })
 
   it('adds a new item with Enter, at the end of the list', async () => {
@@ -236,6 +313,20 @@ describe('the item form', () => {
 
     await waitFor(noForm)
     expect(await names(app)).toEqual(['Mortgage', 'Holidays'])
+  })
+
+  it('writes nothing over what has changed since the form showed it, also when told to save over', async () => {
+    const changed = (plan: PlanDoc) => plan.expenses[1]!.name !== 'Travel'
+    const app = await openScreen(undefined, changed)
+    await edit(app, 'Rent', 'Mortgage')
+    await fromAnotherTab(renameTravel)
+
+    await app.user.click(button('Save expense'))
+    await app.user.click(await screen.findByRole('button', { name: 'Save over the latest version' }))
+
+    await screen.findByText(ELSEWHERE)
+    expect(nameInput().value).toBe('Mortgage')
+    expect(await names(app)).toEqual(['Rent', 'Holidays'])
   })
 
   it('can drop the entry and show what the other tab saved', async () => {

@@ -13,7 +13,7 @@ import { z } from '@/domain/zod'
 import { formatAmount, formatRate } from '@/shared/format'
 import { moneyError, percentError, wholeAgeError } from '@/shared/inputs/errorText'
 import { parseMoney, parsePercent, parseWholeNumber, type ParseError } from '@/shared/parse'
-import { blankChoice, checkDates, toChoice, toRef, type DateChoice } from '../services/cashFlowView'
+import { blankChoice, checkDates, sameDate, toChoice, toRef, type DateChoice } from '../services/cashFlowView'
 
 const dateChoice = z.object({
   at: z.enum(['planStart', 'planEnd', 'month', 'age', 'retirement']),
@@ -27,6 +27,8 @@ const shared = {
   name: z.string(),
   amount: z.string(),
   frequency: z.enum(['monthly', 'yearly', 'weekly', 'biweekly', 'once']),
+  /** The month a yearly amount is paid in, from 1, or blank when it is spread over the year. */
+  payMonth: z.string(),
   rate: z.string(),
   dates: z.object({ start: dateChoice, end: dateChoice, when: dateChoice }),
 }
@@ -51,9 +53,12 @@ export type CashFlowTyped = IncomeTyped | ExpenseTyped
 type Problem = { key: 'month' | 'year' | 'age'; message: string }
 type Read = { ref: DateRef; problems?: never } | { ref?: never; problems: Problem[] }
 
-/** A choice as a date, or what has to be filled in first. */
-function readChoice(choice: DateChoice, plan: PlanDoc): Read {
+/** A choice as a date, or what has to be filled in first. A date left as it was stored is not asked about again. */
+function readChoice(choice: DateChoice, plan: PlanDoc, stored?: DateRef): Read {
   const me = plan.members[0]!.id
+  const chosen = toRef(choice, me)
+  if (stored && chosen && sameDate(chosen, stored)) return { ref: stored }
+
   const problems: Problem[] = []
   const filled = { ...choice }
   const startMonth = toMonthIndex(plan.startMonth)
@@ -110,7 +115,7 @@ function readCashFlow(
 
   const once = typed.frequency === 'once'
   const read = (key: 'start' | 'end' | 'when') => {
-    const result = readChoice(typed.dates[key], plan)
+    const result = readChoice(typed.dates[key], plan, key === 'end' ? stored?.end : stored?.start)
     for (const problem of result.problems ?? []) refuse(['dates', key, problem.key], problem.message)
     return result.ref
   }
@@ -119,12 +124,14 @@ function readCashFlow(
   const ends = once ? (readChoice(typed.dates.end, plan).ref ?? stored?.end ?? end) : read('end')
 
   if (starts && ends) {
-    const problem = checkDates(plan, { frequency: typed.frequency, start: starts, end: ends })
+    const problem = checkDates(plan, { frequency: typed.frequency, start: starts, end: ends }, stored)
     if (problem) refuse(['dates', once ? 'when' : problem.field, 'range'], problem.message)
   }
 
   if (refused || !amount.ok || !starts || !ends) return null
-  return { name, amountCents: amount.value, frequency: typed.frequency, rate, start: starts, end: ends }
+  const { frequency } = typed
+  const payMonth = frequency === 'yearly' && typed.payMonth ? Number(typed.payMonth) : null
+  return { name, amountCents: amount.value, frequency, payMonth, rate, start: starts, end: ends }
 }
 
 export const incomeSchema = (plan: PlanDoc, stored: Income | null) =>
@@ -154,6 +161,7 @@ function typedCashFlow(item: Income | Expense | null, end: DateRef) {
     name: item?.name ?? '',
     amount: item ? formatAmount(item.amountCents) : '',
     frequency: item?.frequency ?? ('monthly' as const),
+    payMonth: String(item?.payMonth ?? ''),
     rate: item?.growth.kind === 'custom' ? formatRate(item.growth.rate) : '',
     dates: {
       start: item && !once ? toChoice(item.start) : startsNow,

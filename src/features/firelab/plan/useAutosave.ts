@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import type { PlanDoc } from '@/domain/plan'
 import { useDraft } from '@/shared/drafts'
-import { changedElsewhereSince, changePlan, useReadOnly } from '../services/planEditor'
+import { changedElsewhereSince, changePlan, planGeneration, useReadOnly } from '../services/planEditor'
 import { ShowPlan } from './showPlan'
 
 const SAVE_AFTER_MS = 500
@@ -82,6 +82,9 @@ function createAutosave<T, E>() {
   let saveTimer: number | undefined
   let savedTimer: number | undefined
   let again = false
+  const generation = planGeneration()
+  /** Set when the field leaves the page because the plan was replaced. Its text belongs to the old plan. */
+  let outdated = false
   const listeners = new Set<() => void>()
 
   function set(change: Partial<State<T>>) {
@@ -150,7 +153,7 @@ function createAutosave<T, E>() {
     window.clearTimeout(saveTimer)
     if (state.pending) set({ pending: false })
     const { draft } = state
-    if (!draft || state.synced) return
+    if (outdated || !draft || state.synced) return
     set({ judged: true })
     // One write at a time, so that each starts from what the last one stored.
     if (state.saving) {
@@ -214,6 +217,7 @@ function createAutosave<T, E>() {
       set({ draft: null, pending: false, judged: false, failed: null })
     },
     dispose() {
+      outdated = generation !== planGeneration()
       flush()
       window.clearTimeout(savedTimer)
     },

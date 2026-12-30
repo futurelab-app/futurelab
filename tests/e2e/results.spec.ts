@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { fullFinances, openStored } from './finances'
 import { expect, test } from './fixtures'
 import { answer, ANSWERS, submit, type Answers } from './starter'
 
@@ -16,8 +17,8 @@ const SAVER: Answers = {
 const NOTHING: Answers = { ...ANSWERS, cash: '0', investments: '0', income: '0', spending: '0' }
 
 const shortBy = (total: string) => `Money runs short in March 2074 (age 82), ${total} in total.`
-const leftOver = (amount: string) =>
-  `Income you do not spend stays in cash and is not invested: ${amount} in 2027, the first full year with money left over. Cash earns 0% unless you change it.`
+const leftOver = (amount: string) => `${amount} is left over in 2027. It stays in cash until you choose. Before tax.`
+const ZERO = 'Cash earns 0% unless you change it.'
 const MEANS = "Today's dollars means January 2027 dollars."
 
 const sentence = (page: Page, text: string) => page.getByText(text, { exact: true })
@@ -40,8 +41,10 @@ async function expectDollars(page: Page, mode: 'today' | 'future') {
   await expect(todays(page)).toHaveAttribute('aria-pressed', String(today))
   await expect(future(page)).toHaveAttribute('aria-pressed', String(!today))
   await expect(sentence(page, `Before tax · ${today ? "Today's" : 'Future'} dollars`)).toBeVisible()
+  await expect(sentence(page, 'Taxes will make this look worse.')).toBeVisible()
   await expect(sentence(page, shortBy(today ? '$459,000' : '$1,730,000'))).toBeVisible()
   await expect(sentence(page, leftOver(today ? '$24,000' : '$24,274'))).toBeVisible()
+  await expect(sentence(page, ZERO)).toBeVisible()
   await expect(sentence(page, MEANS)).toHaveCount(today ? 1 : 0)
 }
 
@@ -123,7 +126,8 @@ test('at 320px the two choices are both on screen and the page does not scroll s
 })
 
 const region = (page: Page) => page.getByRole('region', { name: /^Year by year/ })
-const yearButtons = (page: Page) => region(page).getByRole('button')
+// The buttons that open a year in place. Each year also has one for its breakdown.
+const yearButtons = (page: Page) => region(page).locator('button[aria-expanded]')
 const yearButton = (page: Page, year: number) => region(page).getByRole('button', { name: new RegExp(`^${year} `) })
 const rowNames = (page: Page) => region(page).getByRole('rowheader')
 const tableRow = (page: Page, name: RegExp) =>
@@ -135,7 +139,8 @@ const cells = (page: Page, name: RegExp) => tableRow(page, name).getByRole('cell
 /** Goes to a side of the page where the two are on tabs. */
 async function showSide(page: Page, name: 'Plan' | 'Results') {
   const tab = page.getByRole('tab', { name, exact: true })
-  if (await tab.count()) await tab.click()
+  // Asked of the window, because after a resize the tabs take a moment to appear.
+  if (page.viewportSize()!.width < 1024) await tab.click()
 }
 
 test('has one row for each year, in either kind of dollars', async ({ page }) => {
@@ -157,7 +162,7 @@ test('has one row for each year, in either kind of dollars', async ({ page }) =>
   ])
   // Born January 1992, so 2027 to 2086.
   await expect(yearButtons(page)).toHaveCount(60)
-  await expect(tableRow(page, /^2027 /).getByRole('rowheader')).toHaveText('2027age 35')
+  await expect(tableRow(page, /^2027 /).getByRole('rowheader')).toHaveText('2027age 35Details')
   await expect(cells(page, /^2027 /)).toHaveText([
     '$146,609',
     '$60,000',
@@ -200,7 +205,7 @@ test('opens years in place, and they stay open and in order across a switch and 
   await expect(rowNames(page)).toHaveCount(72)
   await expect(rowNames(page).nth(1)).toHaveText('Jan 2027')
   await expect(rowNames(page).nth(12)).toHaveText('Dec 2027')
-  await expect(rowNames(page).nth(13)).toHaveText('2028age 36')
+  await expect(rowNames(page).nth(13)).toHaveText('2028age 36Details')
   await expect(cells(page, /^Jan 2027$/)).toHaveText([
     /^\$/,
     '$5,000',
@@ -326,7 +331,7 @@ test('scrolls sideways inside its own region, with the years staying put, at 320
   const before = await year()
 
   // Reached by keyboard, as Safari only scrolls with the arrow keys what was reached that way.
-  await todays(page).focus()
+  await page.getByRole('button', { name: 'Save choice', exact: true }).focus()
   await page.keyboard.press(tabKey(browserName))
   await expect(region(page)).toBeFocused()
   // Held for a moment each time: WebKit drops a scroll from a key that goes up at once.
@@ -336,6 +341,53 @@ test('scrolls sideways inside its own region, with the years staying put, at 320
   await region(page).evaluate((element) => (element.scrollLeft = element.scrollWidth))
   expect(await year()).toBe(before)
   expect(await sideways(page)).toBeLessThanOrEqual(0)
+})
+
+test('adds up every column of a plan with every kind of money, and scrolls them at 320px', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  await openStored(page, context, fullFinances())
+  await future(page).click()
+
+  await expect(region(page).getByRole('columnheader')).toHaveText([
+    'Year',
+    'Net worth',
+    'Income',
+    'Spending',
+    'Loan payments',
+    'Left over',
+    'Shortfall',
+    'Growth after fees',
+    'Cash',
+    'Investments',
+    'Retirement accounts',
+    'Property',
+    'Owed',
+  ])
+  await expect(sentence(page, 'Changes in property value and loan interest have no column.')).toBeVisible()
+
+  await yearButton(page, 2027).click()
+  for (const name of [/^2027 /, /^Jan 2027$/]) {
+    const texts = await cells(page, name).allTextContents()
+    const [netWorth] = texts
+    const [cash, investments, retirement, property, owed] = texts.slice(-5)
+    const dollars = (text: string) => Number(text.replace(/[$,]/g, ''))
+    const sum = [cash!, investments!, retirement!, property!].reduce((total, text) => total + dollars(text), 0)
+    // Each figure is rounded on its own.
+    expect(Math.abs(sum - dollars(owed!) - dollars(netWorth!))).toBeLessThanOrEqual(2)
+  }
+
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+  const year = async () => (await yearButton(page, 2027).boundingBox())!.x
+  const before = await year()
+  expect(await region(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0)
+  await region(page).evaluate((element) => (element.scrollLeft = element.scrollWidth))
+  expect(await year()).toBe(before)
+  await expect(yearButton(page, 2027)).toBeInViewport({ ratio: 1 })
+  await expect(cells(page, /^2027 /).last()).toBeInViewport()
 })
 
 /** Whether nothing lies over any part of the button. */
@@ -388,20 +440,22 @@ for (const { title, width, height, fixed, banner } of [
           [to, fixed] as const,
         )
 
-      for (const [from, to, key, place] of [
-        [2041, 2040, `Shift+${tabKey(browserName)}`, 'above'],
-        [2039, 2040, tabKey(browserName), 'below'],
+      const details = (year: number) => region(page).getByRole('button', { name: `Details for ${year}`, exact: true })
+      for (const [from, key, place] of [
+        [details(2040), `Shift+${tabKey(browserName)}`, 'above'],
+        [details(2039), tabKey(browserName), 'below'],
       ] as const) {
+        const to = 2040
         await scrollAcross()
         const button = yearButton(page, to)
-        await yearButton(page, from).evaluate((element) => element.focus({ preventScroll: true }))
+        await from.evaluate((element) => element.focus({ preventScroll: true }))
         await moveAway(button, place)
 
         await page.keyboard.press(key)
 
         await expect(button).toBeFocused()
         await expect(button).toBeInViewport({ ratio: 1 })
-        await expect.poll(() => uncovered(button), `reached from ${from}`).toBe(true)
+        await expect.poll(() => uncovered(button), `reached with ${key}`).toBe(true)
         const top = (await above.boundingBox())!
         // Room for the outline.
         expect((await button.boundingBox())!.y - top.y - top.height).toBeGreaterThanOrEqual(4)
@@ -442,16 +496,23 @@ test('says how it is calculated and what is left out, opened by keyboard and clo
   const panel = page.locator('[data-slot="collapsible-content"]')
   await expect(panel.getByRole('listitem')).toHaveText([
     'The projection is calculated month by month.',
-    'Money moves at the start of each month, then growth applies.',
-    'Spending comes from cash first, then investments.',
+    'Paycheck savings come out before spending.',
+    'Spending and loan payments come from cash first, then your other accounts in the order you added them, and never from a 529.',
+    'Other savings and leftover cash use only what remains.',
+    'Money left over first refills cash to the amount you set, then goes to your other savings in order, then to the place you chose.',
+    'Property counts in net worth and is never spent.',
+    "A loan's payments stop when it is paid off.",
     '“Until age 95” means up to the month you turn 95.',
-    'Unspent income stays in cash.',
-    'Taxes',
-    'Contributions and employer match',
-    'Investing leftover cash',
-    'Loans',
+    'Taxes, so real results will be worse',
+    'Penalties for taking retirement money early',
+    'Yearly contribution limits',
+    'Employer matches with more than one step, employer money you get without saving, and yearly corrections of an uneven match',
+    'Extra loan payments, changing interest rates and interest that builds up daily',
     'Social Security or pension calculation',
     'Market ups and downs (returns are the same every month)',
+    'Linking a home to its mortgage, or selling property',
+    'Stock compensation',
+    'More than one person',
   ])
 
   await page.reload()
@@ -483,7 +544,7 @@ test('turns the switch off and shows no table or notes when there are no results
   await create(page, { ...ANSWERS, birthYear: '2011', investments: '1,000,000,000,000' })
 
   await expect(page.getByRole('alert')).toHaveText(
-    'These numbers grow too large to calculate. Check your inflation, growth rates, returns and amounts.',
+    'These numbers grow too large to calculate. Check your inflation, growth and interest rates, returns and amounts.',
   )
   await expect(todays(page)).toBeDisabled()
   await expect(future(page)).toBeDisabled()

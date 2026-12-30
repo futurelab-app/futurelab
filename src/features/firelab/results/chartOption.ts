@@ -1,15 +1,10 @@
 import type { LineSeriesOption } from 'echarts/charts'
-import type {
-  GridComponentOption,
-  LegendComponentOption,
-  MarkLineComponentOption,
-  TooltipComponentOption,
-} from 'echarts/components'
+import type { GridComponentOption, MarkLineComponentOption, TooltipComponentOption } from 'echarts/components'
 import type { ComposeOption } from 'echarts/core'
-import type { ChartSeries, ChartView } from '../services/chartView'
+import type { ChartView, SeriesType } from '../services/chartView'
 
 export type ChartOption = ComposeOption<
-  LineSeriesOption | GridComponentOption | LegendComponentOption | MarkLineComponentOption | TooltipComponentOption
+  LineSeriesOption | GridComponentOption | MarkLineComponentOption | TooltipComponentOption
 >
 
 /** The style token behind each color of the chart. The library reads colors, never CSS variables. */
@@ -20,19 +15,70 @@ export const CHART_TOKENS = {
   grid: '--border',
   tooltip: '--popover',
   investment: '--primary',
+  retirement: '--chart-retirement',
   cash: '--chart-cash',
+  property: '--chart-property',
+  debt: '--chart-debt',
   edge: '--link',
   warning: '--warning',
 }
 
 export type ChartColors = Record<keyof typeof CHART_TOKENS, string>
 
-type Type = ChartSeries['type']
+export type Pattern = 'none' | 'dots' | 'diagonal' | 'vertical' | 'horizontal'
 
-// Color is never the only difference: each type has its own line, and all but the first a pattern.
-const STYLES: Record<Type, { fill: keyof ChartColors; line: 'solid' | 'dashed'; hatched: boolean }> = {
-  investment: { fill: 'investment', line: 'solid', hatched: false },
-  cash: { fill: 'cash', line: 'dashed', hatched: true },
+export type SeriesStyle = {
+  /** Null for a line with no area under it. */
+  area: {
+    fill: keyof ChartColors
+    /** The class that gives the legend's sample the same fill. */
+    sample: string
+    pattern: Pattern
+    stack: 'assets' | 'debts'
+  } | null
+  /** Lengths of line and gap, or null for a solid line. */
+  dash: number[] | null
+  width: number
+}
+
+/** One table for the plot and the legend. Color is never the only difference: pattern or line differs too. */
+export const STYLES: Record<SeriesType, SeriesStyle> = {
+  investments: {
+    area: { fill: 'investment', sample: 'fill-primary', pattern: 'none', stack: 'assets' },
+    dash: null,
+    width: 2,
+  },
+  retirement: {
+    area: { fill: 'retirement', sample: 'fill-chart-retirement', pattern: 'dots', stack: 'assets' },
+    dash: [8, 4, 2, 4],
+    width: 2,
+  },
+  cash: {
+    area: { fill: 'cash', sample: 'fill-chart-cash', pattern: 'diagonal', stack: 'assets' },
+    dash: [6, 4],
+    width: 2,
+  },
+  property: {
+    area: { fill: 'property', sample: 'fill-chart-property', pattern: 'vertical', stack: 'assets' },
+    dash: [2, 3],
+    width: 2,
+  },
+  debts: {
+    area: { fill: 'debt', sample: 'fill-chart-debt', pattern: 'horizontal', stack: 'debts' },
+    dash: null,
+    width: 2,
+  },
+  netWorth: { area: null, dash: null, width: 3 },
+}
+
+const stripes = { symbol: 'rect', dashArrayX: [1, 0], dashArrayY: [2, 6] }
+
+const DECALS = {
+  none: undefined,
+  dots: { symbol: 'circle', dashArrayX: [3, 5], dashArrayY: [3, 5] },
+  diagonal: { ...stripes, rotation: Math.PI / 4 },
+  vertical: { ...stripes, rotation: Math.PI / 2 },
+  horizontal: stripes,
 }
 
 /** Up to this many months, each one also gets a point, as one or two months would otherwise draw nothing. */
@@ -64,11 +110,15 @@ function tooltipNode({ title, rows }: NonNullable<ReturnType<ChartView['tooltip'
   return box
 }
 
+/** A label near a side of the plot runs inwards from its line, so that it is not cut off. */
+const labelAlign = (share: number): 'left' | 'center' | 'right' =>
+  share < 0.3 ? 'left' : share > 0.7 ? 'right' : 'center'
+
 /** The vertical lines for retirement and the first shortfall, each over a wider line in the page's color. */
-function marks({ retirementIndex, shortfallIndex }: ChartView, colors: ChartColors) {
+function marks({ retirementIndex, shortfallIndex, monthLabels }: ChartView, colors: ChartColors) {
   const lines = [
     // The labels sit above the plot on two rows, so that they cannot overlap.
-    { at: retirementIndex, text: 'Retirement', color: colors.text, type: 'dashed' as const, above: 24 },
+    { at: retirementIndex, text: 'Retirement starts', color: colors.text, type: 'dashed' as const, above: 24 },
     { at: shortfallIndex, text: '▲ Shortfall', color: colors.warning, type: 'solid' as const, above: 4 },
   ].flatMap((mark) => (mark.at === null ? [] : [{ ...mark, at: mark.at }]))
 
@@ -81,7 +131,13 @@ function marks({ retirementIndex, shortfallIndex }: ChartView, colors: ChartColo
     ...lines.map(({ at, text, color, type, above }) => ({
       xAxis: at,
       lineStyle: { color, type, width: 2 },
-      label: { formatter: text, color, position: 'end' as const, distance: above },
+      label: {
+        formatter: text,
+        color,
+        position: 'end' as const,
+        distance: above,
+        align: labelAlign(at / Math.max(monthLabels.length - 1, 1)),
+      },
     })),
   ]
 }
@@ -95,23 +151,62 @@ export function chartOption(
   const months = view.monthLabels
   // With two or more Januaries the axis shows years. A shorter plan shows its months.
   const byYear = months.filter((label) => label.startsWith('Jan')).length > 1
-  const fills = view.series.map(({ type }) => {
-    const { fill, hatched } = STYLES[type]
-    return {
-      color: colors[fill],
-      // Seen only on points, which would vanish into an area of their own color without it.
-      borderColor: colors.edge,
-      borderWidth: 2,
-      decal: hatched
-        ? {
-            symbol: 'rect',
-            color: colors.edge,
-            dashArrayX: [1, 0],
-            dashArrayY: [2, 6],
-            rotation: Math.PI / 4,
-          }
-        : undefined,
+  const symbol = months.length > POINTS_UP_TO ? 'none' : 'circle'
+  const series = view.series.flatMap(({ type, name, values }): LineSeriesOption[] => {
+    const { area, dash, width } = STYLES[type]
+    const line = { id: type, name, type: 'line' as const, data: values, symbol, symbolSize: 8 }
+    const lineStyle = { type: dash ?? ('solid' as const), width }
+
+    if (!area) {
+      return [
+        // A wider line in the page's color, so that the line over it stands out from every area.
+        {
+          ...line,
+          id: `${type}Edge`,
+          symbol: 'none',
+          silent: true,
+          z: 3,
+          lineStyle: { color: colors.background, type: 'solid', width: width * 2 },
+        },
+        {
+          ...line,
+          z: 4,
+          // Smaller than a point of an area, so that the ring of the one under it shows.
+          symbolSize: 6,
+          itemStyle: { color: colors.text },
+          lineStyle: { ...lineStyle, color: colors.text },
+          markLine: { silent: true, symbol: 'none', label: text, data: marks(view, colors) },
+        },
+      ]
     }
+
+    const decal = DECALS[area.pattern]
+    return [
+      {
+        ...line,
+        stack: area.stack,
+        itemStyle: {
+          color: colors[area.fill],
+          // Seen only on points, which would vanish into an area of their own color without it.
+          borderColor: colors.edge,
+          borderWidth: 2,
+          decal: decal && { ...decal, color: colors.edge },
+        },
+        areaStyle: { color: colors[area.fill], opacity: 1 },
+        lineStyle: { ...lineStyle, color: colors.edge },
+        // The zero line, which bounds the pale area of what is owed from above.
+        markLine:
+          type === 'debts'
+            ? {
+                z: 2.5,
+                silent: true,
+                symbol: 'none',
+                label: { show: false },
+                data: [{ yAxis: 0, lineStyle: { color: colors.edge, type: 'solid', width: 2 } }],
+              }
+            : undefined,
+      },
+    ]
   })
 
   return {
@@ -119,25 +214,14 @@ export function chartOption(
     animation: !reducedMotion,
     animationDuration: 200,
     animationDurationUpdate: 200,
-    legend: {
-      top: 0,
-      left: 0,
-      selectedMode: false,
-      itemGap: 16,
-      textStyle: { ...text, color: colors.text },
-      data: view.series.map(({ type, name }) => ({
-        name,
-        icon: 'rect',
-        itemStyle: { borderColor: colors.edge, borderWidth: 2, borderType: STYLES[type].line },
-      })),
-    },
-    // The room above the plot holds the legend and the two rows of labels.
-    grid: { top: 80, right: 44, bottom: 8, left: 8 },
+    // The room above the plot holds the two rows of labels.
+    grid: { top: 48, right: 44, bottom: 8, left: 8 },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: months,
-      axisLine: { lineStyle: { color: colors.grid } },
+      // At the bottom of the plot also when debts reach below zero.
+      axisLine: { onZero: false, lineStyle: { color: colors.grid } },
       axisTick: { show: false },
       axisLabel: {
         ...text,
@@ -170,22 +254,6 @@ export function chartOption(
         return content ? tooltipNode(content) : ''
       },
     },
-    series: view.series.map(({ type, name, values }, index) => ({
-      id: type,
-      name,
-      type: 'line',
-      stack: 'net worth',
-      data: values,
-      symbol: months.length > POINTS_UP_TO ? 'none' : 'circle',
-      symbolSize: 8,
-      itemStyle: fills[index]!,
-      areaStyle: { color: fills[index]!.color, opacity: 1 },
-      lineStyle: { color: colors.edge, type: STYLES[type].line, width: 2 },
-      // On the last series, which is drawn over the others.
-      markLine:
-        index === view.series.length - 1
-          ? { silent: true, symbol: 'none', label: text, data: marks(view, colors) }
-          : undefined,
-    })),
+    series,
   }
 }

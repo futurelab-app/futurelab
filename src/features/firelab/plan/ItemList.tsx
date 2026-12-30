@@ -1,9 +1,19 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { LIST_LIMITS } from '@/domain/plan'
 import { Button } from '@/shared/ui/button'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { useReadOnly } from '../services/planEditor'
 import type { Closing, ItemKind } from './ItemForm'
 import { afterOpenForm } from './openForm'
+
+/** The list each kind of item is kept in, which is also the word for several of them. */
+const LISTS: Record<ItemKind, keyof typeof LIST_LIMITS> = {
+  account: 'accounts',
+  income: 'incomes',
+  expense: 'expenses',
+  property: 'properties',
+  loan: 'loans',
+}
 
 export type ItemListProps<Item> = {
   kind: ItemKind
@@ -46,6 +56,10 @@ export function ItemList<Item extends { id: string; name: string }>(props: ItemL
       </div>
     )
   }
+
+  const limit = LIST_LIMITS[LISTS[kind]]
+  const full = items.length >= limit
+  const limitId = `${kind}-limit`
 
   function open(item: Item | null, index: number) {
     const id = item?.id ?? null
@@ -106,16 +120,25 @@ export function ItemList<Item extends { id: string; name: string }>(props: ItemL
       {editing && editing.id === null ? (
         <Fragment key={editing.run}>{form(null, close)}</Fragment>
       ) : (
-        <Button
-          data-opens=""
-          type="button"
-          variant="outline"
-          className="self-start"
-          disabled={readOnly}
-          onClick={() => open(null, shown.length)}
-        >
-          Add {kind}
-        </Button>
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            data-opens=""
+            type="button"
+            variant="outline"
+            disabled={readOnly || full}
+            // The reason is read out with the button, so it has to stay reachable.
+            focusableWhenDisabled={full}
+            aria-describedby={full ? limitId : undefined}
+            onClick={() => open(null, shown.length)}
+          >
+            Add {kind}
+          </Button>
+          {full && (
+            <p id={limitId} className="text-sm text-muted-foreground">
+              You have reached the limit of {limit} {LISTS[kind]}. Delete one to add another.
+            </p>
+          )}
+        </div>
       )}
     </div>
   )

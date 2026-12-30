@@ -1,7 +1,15 @@
 import type { BrowserContext, Page } from '@playwright/test'
-import { deleteDatabase, otherTab, storedRecords, writePlan } from './database'
+import {
+  CURRENT_DATABASE,
+  deleteDatabase,
+  otherTab,
+  storedRecords,
+  storedVersions,
+  writePlan,
+  writeVersions,
+} from './database'
 import { expect, test } from './fixtures'
-import { savedPlan } from './starter'
+import { createPlan, savedPlan } from './starter'
 
 declare global {
   interface Window {
@@ -15,7 +23,7 @@ const UNREADABLE = "Your saved plan couldn't be opened"
 const UNREADABLE_BODY = 'Your data is still on this device and was not changed. Try again, or update the app.'
 const TITLE = 'Delete all FutureLab data?'
 const BODY =
-  "This removes your plan and settings from this browser. There is no backup yet, so it can't be undone. Other sites are not affected."
+  "This removes your plan, earlier versions and settings from this browser. Backup files you saved stay where you put them. Without one, this can't be undone. Other sites are not affected."
 const WAITING = 'Close other FutureLab tabs to finish deleting.'
 const FAILED = "Your data couldn't be deleted. Try again."
 const DELETED_ELSEWHERE = 'Your data was deleted in another tab'
@@ -31,7 +39,8 @@ const dialog = (page: Page) => page.getByRole('alertdialog', { name: TITLE })
 
 /** Saves a plan that cannot be opened, next to FutureLab's own key and data that only looks like it. */
 async function damage(page: Page) {
-  await writePlan(page, DAMAGED, 10)
+  await writePlan(page, DAMAGED, CURRENT_DATABASE)
+  await writeVersions(page, [{ savedAt: '2027-01-01T00:00:00.000Z', reason: 'restore', plan: savedPlan() }])
   await page.evaluate(
     async (keys) => {
       for (const key of keys) localStorage.setItem(key, 'kept')
@@ -113,6 +122,8 @@ test('deletes an unreadable plan by keyboard alone, and only FutureLab data', as
   await page.evaluate(() => sessionStorage.setItem('futurelab.loadErrorReload', 'build'))
   const before = await storedRecords(page)
 
+  // Settings, "Try again", the copy of the stored data, and then deleting.
+  await page.keyboard.press(tab)
   await page.keyboard.press(tab)
   await page.keyboard.press(tab)
   await page.keyboard.press(tab)
@@ -149,6 +160,7 @@ test('deletes an unreadable plan by keyboard alone, and only FutureLab data', as
   await expect(page.getByLabel('Birth month')).toBeFocused()
 
   expect(await storedRecords(page)).toBe('[]')
+  expect(await storedVersions(page)).toEqual([])
   expect(await storedKeys(page)).toEqual(OTHER_KEYS)
   expect(await databaseNames(page)).toEqual(['futurelab', 'futurelabs', 'other-site'])
   expect(await page.evaluate(() => sessionStorage.getItem('futurelab.loadErrorReload'))).toBe('build')
@@ -279,7 +291,7 @@ test('tells a page brought back by the browser that its data was deleted', async
   const other = await otherTab(context)
   // Replaces the damaged plan with a good one.
   await deleteDatabase(other)
-  await writePlan(other, savedPlan(), 10)
+  await writePlan(other, savedPlan(), CURRENT_DATABASE)
   await page.goto('./')
   await expect(page.getByText('Money runs short', { exact: false })).toBeVisible()
 
@@ -290,4 +302,69 @@ test('tells a page brought back by the browser that its data was deleted', async
 
   await expect(heading(page, DELETED_ELSEWHERE)).toBeVisible()
   await expect(page.getByLabel('Birth month')).toHaveCount(0)
+})
+
+for (const { title, refused } of [
+  { title: 'forgets the last backup with everything else', refused: false },
+  { title: 'forgets a last backup that storage would not keep', refused: true },
+]) {
+  test(title, async ({ context, page }) => {
+    // Downloads on every device, the touch screen included.
+    await page.addInitScript((refused) => {
+      Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: () => false })
+      if (!refused) return
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'futurelab.lastBackup') throw new DOMException('Full.', 'QuotaExceededError')
+        set.call(this, key, value)
+      }
+    }, refused)
+    const other = await otherTab(context)
+    await deleteDatabase(other)
+    await writePlan(other, savedPlan(), CURRENT_DATABASE)
+    await other.close()
+    await page.goto('./')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await button(page, 'Settings').click()
+    await Promise.all([page.waitForEvent('download'), button(page, 'Save a full backup').click()])
+    await expect(settings.getByText(/^Last backup: /)).toBeVisible()
+
+    await confirmDeletion(page)
+    await expect(page.getByLabel('Birth month')).toBeVisible()
+    // While it closes it has no role, but still holds more buttons named "Settings".
+    await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0)
+    await button(page, 'Settings').click()
+
+    await expect(sentence(page, 'No backup yet.')).toBeVisible()
+    await expect(settings.getByText(/^Last backup: /)).toHaveCount(0)
+  })
+}
+
+test('starts the backup reminder over for the next plan', async ({ context, page }) => {
+  const keys = ['futurelab.backupClock', 'futurelab.backupReminderHidden', 'futurelab.lastBackup']
+  const other = await otherTab(context)
+  await deleteDatabase(other)
+  await writePlan(other, savedPlan(), CURRENT_DATABASE)
+  await other.evaluate(([clock, hidden, last]) => {
+    localStorage.setItem(clock!, '2026-01-01')
+    localStorage.setItem(hidden!, '2026-02-01')
+    localStorage.setItem(last!, JSON.stringify({ at: '2026-01-01T12:00:00.000Z', planId: 'old', revision: 1 }))
+  }, keys)
+  await other.close()
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  await page.goto('./')
+  const reminder = page.getByText(/saved a backup since|has not been backed up/)
+  await expect(reminder).toBeVisible()
+
+  await button(page, 'Settings').click()
+  await confirmDeletion(page)
+  // Not the birth month, which the plan's side asks for too.
+  await expect(button(page, 'Show my projection')).toBeVisible()
+  // Focus moves there once Settings has closed, and typing before that would go astray.
+  await expect(page.getByLabel('Birth month')).toBeFocused()
+  expect(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)).toEqual([null, null, null])
+  await createPlan(page)
+
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), keys[0]!)).toBe('2027-01-15')
+  await expect(reminder).toHaveCount(0)
 })

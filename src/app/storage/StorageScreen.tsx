@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { StoredCopy } from '@/app/backup/BackupSection'
 import { DeleteAllData } from '@/app/storage/DeleteAllData'
 import { retryStorage, type StorageState } from '@/data/storageState'
 import { reloadUnlessDraft } from '@/shared/drafts'
@@ -48,6 +49,7 @@ export function StorageScreen({ state }: { state: Failure }) {
           Reload
         </Button>
       )}
+      {state.status === 'unreadable' && !deleting && <StoredCopy />}
       {state.status === 'unreadable' && <DeleteAllData onPending={setDeleting} />}
       {'detail' in state && (
         <details className="w-full text-sm">

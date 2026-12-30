@@ -8,6 +8,7 @@ import { Button } from '@/shared/ui/button'
 import { Empty, EmptyTitle } from '@/shared/ui/empty'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { chartHeading, chartView } from '../services/chartView'
+import { ChartLegend } from './ChartLegend'
 
 // Loaded on demand, so that the charting library does not hold up the first screen.
 const loadChart = () => import('./ProjectionChart')
@@ -21,8 +22,14 @@ export function preloadChart(): void {
   loadChart().catch(() => {})
 }
 
+/** A box of one height for every state, so that the page does not jump between them. */
+function Box({ children }: { children: ReactNode }) {
+  // Isolated, so that the tooltip never lies over what stays at an edge of the window.
+  return <div className="relative isolate h-64 sm:h-80">{children}</div>
+}
+
 /** Catches a chart that cannot be loaded or drawn, so that the rest of the results stays. */
-class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class ChartBoundary extends Component<{ legend: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
@@ -30,25 +37,32 @@ class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 
   render() {
-    if (!this.state.failed) return this.props.children
+    if (!this.state.failed) {
+      return (
+        <>
+          {this.props.legend}
+          <Box>{this.props.children}</Box>
+        </>
+      )
+    }
     return (
-      <div className="flex h-full flex-col items-start justify-center gap-4">
-        <ErrorNotice>The chart couldn't load. The table below has the same figures.</ErrorNotice>
-        <Button variant="outline" onClick={reloadUnlessDraft}>
-          Reload
-        </Button>
-      </div>
+      <Box>
+        <div className="flex h-full flex-col items-start justify-center gap-4">
+          <ErrorNotice>The chart couldn't load. The table below has the same figures.</ErrorNotice>
+          <Button variant="outline" onClick={reloadUnlessDraft}>
+            Reload
+          </Button>
+        </div>
+      </Box>
     )
   }
 }
 
-/** The heading and a box of one height for every state, so that the page does not jump between them. */
 function Frame({ mode, children }: { mode: DollarMode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-4">
       <h2>{chartHeading(mode)}</h2>
-      {/* Isolated, so that the tooltip never lies over what stays at an edge of the window. */}
-      <div className="relative isolate h-64 sm:h-80">{children}</div>
+      {children}
     </section>
   )
 }
@@ -61,15 +75,17 @@ export function ChartSection({ plan, projection, mode, verdict }: Props) {
   return (
     <Frame mode={mode}>
       {view ? (
-        <ChartBoundary>
+        <ChartBoundary legend={<ChartLegend series={view.series} />}>
           <Suspense fallback={<Skeleton className="h-full" />}>
             <ProjectionChart view={view} />
           </Suspense>
         </ChartBoundary>
       ) : (
-        <Empty className="h-full bg-card">
-          <EmptyTitle>Nothing to chart yet</EmptyTitle>
-        </Empty>
+        <Box>
+          <Empty className="h-full bg-card">
+            <EmptyTitle>Nothing to chart yet</EmptyTitle>
+          </Empty>
+        </Box>
       )}
     </Frame>
   )
@@ -79,7 +95,9 @@ export function ChartSection({ plan, projection, mode, verdict }: Props) {
 export function ChartSkeleton({ mode }: { mode: DollarMode }) {
   return (
     <Frame mode={mode}>
-      <Skeleton className="h-full" />
+      <Box>
+        <Skeleton className="h-full" />
+      </Box>
     </Frame>
   )
 }

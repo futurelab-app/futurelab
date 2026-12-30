@@ -1,20 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_ASSUMPTIONS, planSchema, type Expense, type Income } from '@/domain/plan'
+import { lowerExpense } from '@/domain/debtAndProperty'
+import { DEFAULT_ASSUMPTIONS, planSchema, type Expense, type Income, type PlanDoc } from '@/domain/plan'
+import { restartPlan } from '@/domain/restart'
 import { ENGINE_VERSION, simulatePlan } from '@/engines/projection/simulate'
-import { rollUpYears } from '@/engines/projection/summary'
+import { leftOverYear, paycheckWarning, rollUpYears } from '@/engines/projection/summary'
+import { breakdownView } from '@/features/firelab/services/breakdownView'
 import {
   START,
   account,
+  contribution,
   expense,
+  fixed,
   from,
   income,
   incomeCents,
   investment,
+  loan,
   member,
   monthlyExpense,
   ONE_PERCENT_A_MONTH,
+  percent,
   plan,
   project,
+  property,
   rates,
   starter,
   yearlySalary,
@@ -100,6 +108,13 @@ describe('amounts', () => {
 
     expect(cents.slice(0, 3)).toEqual([8_333, 8_334, 8_333])
     expect(cents.reduce((sum, value) => sum + value)).toBe(100_000)
+  })
+
+  // Spread over the year, March would be $83.34.
+  it('A yearly amount can be paid in one month', () => {
+    const cents = incomeCents(plan(12, { incomes: [income({ frequency: 'yearly', payMonth: 3 })] }))
+
+    expect(cents).toEqual([0, 0, 100_000, 0, 0, 0, 0, 0, 0, 0, 0, 0])
   })
 
   // At four weeks or two paydays a month, these would be $400.00 and $4,000.00.
@@ -218,7 +233,7 @@ describe('spending and shortfalls', () => {
   })
 
   // Newest first, A would keep $700 and B nothing.
-  it('Investment accounts are drawn in the order they were created', () => {
+  it('Other accounts are drawn in the order they were created', () => {
     const accounts = [
       account('cash', 'cash', 500),
       account('a', 'investment', 1_000),
@@ -231,12 +246,28 @@ describe('spending and shortfalls', () => {
     expect(closing(plan(1, { accounts: cash, expenses: [monthlyExpense(600)] }))).toEqual([0, 40_000])
   })
 
+  // Drawn like the others, the 529 would be empty and the brokerage would keep $1,000.
+  it('A 529 is never spent', () => {
+    const accounts = [
+      account('cash', 'cash', 500),
+      account('school', 'plan529', 1_000),
+      account('b', 'brokerage', 1_000),
+    ]
+
+    expect(closing(plan(1, { accounts, expenses: [monthlyExpense(800)] }))).toEqual([0, 100_000, 70_000])
+
+    // With nothing else left, the rest is short although the 529 could cover it.
+    const short = project(plan(1, { accounts, expenses: [monthlyExpense(1_800)] }))
+    expect(short.months[0]!.shortfallCents).toBe(30_000)
+    expect(short.months[0]!.closingCents).toEqual([0, 100_000, 0])
+  })
+
   // Last first, the $300 shortfall would fall on rent.
   it('Expenses are paid in the order of the list', () => {
     const expenses = ['rent', 'travel'].map((id): Expense => expense({ id, amountCents: 50_000 }))
     const projection = project(plan(1, { accounts: [account('cash', 'cash', 700)], expenses }))
 
-    expect(projection.shortfalls).toEqual([{ month: 2027 * 12, expenseId: 'travel', cents: 30_000 }])
+    expect(projection.shortfalls).toEqual([{ month: 2027 * 12, kind: 'expense', sourceId: 'travel', cents: 30_000 }])
   })
 
   // Carried forward, February would pay the $400 and close at $600.
@@ -248,21 +279,214 @@ describe('spending and shortfalls', () => {
       }),
     )
 
-    expect(projection.shortfalls).toEqual([{ month: 2027 * 12, expenseId: 'spending', cents: 40_000 }])
+    expect(projection.shortfalls).toEqual([{ month: 2027 * 12, kind: 'expense', sourceId: 'spending', cents: 40_000 }])
     expect(projection.months.map((m) => m.closingCents[0])).toEqual([0, 100_000])
   })
+})
 
-  // Invested, cash would be empty and the investment would hold $11,053.54.
-  it('Unspent income stays in cash', () => {
-    const assumptions = rates({ investmentReturn: 0.06 })
+describe('savings', () => {
+  const salary = () => monthly({ amountCents: 500_000 })
+  const accounts = (dollars = 0) => [account('cash', 'cash', dollars), account('a', '401k', 0)]
+  const match = { rate: 0.5, upToShare: 0.06 }
 
-    expect(closing(plan(1, { accounts: investment(10_000), incomes: [monthly()], assumptions }))).toEqual([
-      100_000, 1_004_868,
+  // Saved after spending, nothing would be left to save.
+  it('Paycheck savings come before spending', () => {
+    const [month] = project(
+      plan(1, {
+        accounts: accounts(1_000),
+        incomes: [salary()],
+        expenses: [monthlyExpense(5_000)],
+        contributions: [contribution('a')],
+      }),
+    ).months
+
+    expect([month!.savedCents, month!.closingCents]).toEqual([50_000, [50_000, 50_000]])
+  })
+
+  // Kept up after retirement, June would still save from cash.
+  it('Savings stop with their salary', () => {
+    const { months } = project(
+      plan(7, {
+        members: [member('1967-06', 60)],
+        accounts: accounts(10_000),
+        incomes: [yearlySalary(60_000)],
+        contributions: [contribution('a', { amount: fixed(500), match })],
+      }),
+    )
+
+    expect(months.slice(4, 6).map((m) => [m.savedCents, m.matchCents])).toEqual([
+      [50_000, 15_000],
+      [0, 0],
     ])
+  })
 
-    // With two cash accounts, the first one receives it.
+  // Counted as income too, the match would add $150 twice.
+  it('The employer match is counted once', () => {
+    const [month] = project(
+      plan(1, { accounts: accounts(), incomes: [salary()], contributions: [contribution('a', { match })] }),
+    ).months
+
+    expect([month!.incomeCents, month!.matchCents, month!.netWorthCents]).toEqual([500_000, 15_000, 515_000])
+  })
+
+  // Counting its own account alone, the match would be $100.
+  it('One match can count several accounts', () => {
+    const [month] = project(
+      plan(1, {
+        accounts: [...accounts(), account('c', 'roth401k', 0)],
+        incomes: [salary()],
+        contributions: [
+          contribution('a', { amount: percent(0.04), match }),
+          contribution('c', { amount: percent(0.03) }),
+        ],
+      }),
+    ).months
+
+    expect(month!.matchCents).toBe(15_000)
+  })
+})
+
+describe('money left over', () => {
+  const salary = () => monthly({ amountCents: 50_000 })
+  const fromRest = () => contribution('a', { from: 'leftover', incomeId: null, amount: fixed(500) })
+
+  // Funded from savings, the IRA would get $500.
+  it('Other savings use only what is left', () => {
+    const [month] = project(
+      plan(1, {
+        accounts: [account('cash', 'cash', 0), account('a', 'traditionalIra', 0), account('b', 'brokerage', 50_000)],
+        incomes: [salary()],
+        expenses: [monthlyExpense(900)],
+        contributions: [fromRest()],
+      }),
+    ).months
+
+    expect([month!.savedCents, month!.closingCents]).toEqual([0, [0, 0, 4_960_000]])
+  })
+
+  // Saved first, the IRA would get $500 and cash would stay at $1,000.
+  it('Money left over refills cash first', () => {
+    const [month] = project(
+      plan(1, {
+        accounts: [account('cash', 'cash', 1_000), account('a', 'traditionalIra', 0)],
+        incomes: [salary()],
+        cashToKeep: { value: 200_000, source: 'entered' },
+        contributions: [fromRest()],
+      }),
+    ).months
+
+    expect([month!.savedCents, month!.refillCents, month!.closingCents]).toEqual([0, 50_000, [150_000, 0]])
+  })
+
+  // Invested before a choice is made, cash would be empty and the investment would hold $10,551.11.
+  it('The rest goes where you choose', () => {
+    const after = (leftover: PlanDoc['leftover']) =>
+      closing(
+        plan(1, {
+          accounts: investment(10_000),
+          incomes: [salary()],
+          leftover,
+          assumptions: rates({ investmentReturn: 0.06 }),
+        }),
+      )
+
+    expect(after(null)).toEqual([50_000, 1_004_868])
+    expect(after({ to: 'account', accountId: 'a' })).toEqual([0, 1_055_111])
+
+    // With two cash accounts, the first one receives income and keeps the rest.
     const cash = [account('first', 'cash', 0), account('second', 'cash', 0)]
-    expect(closing(plan(1, { accounts: cash, incomes: [monthly()] }))).toEqual([100_000, 0])
+    expect(closing(plan(1, { accounts: cash, incomes: [salary()] }))).toEqual([50_000, 0])
+  })
+})
+
+describe('what the results say about savings', () => {
+  // Counted month by month, December would warn of $500.
+  it('Paycheck savings that leave too little are warned about by the year', () => {
+    const projection = project(
+      plan(12, {
+        accounts: [account('cash', 'cash', 10_000), account('a', '401k', 0)],
+        incomes: [monthly({ amountCents: 500_000 })],
+        expenses: [
+          monthlyExpense(4_300),
+          expense({ id: 'tax', amountCents: 240_000, frequency: 'yearly', payMonth: 12 }),
+        ],
+        contributions: [contribution('a')],
+      }),
+    )
+
+    expect(paycheckWarning(projection, 'future')).toBeNull()
+  })
+
+  // Taken from the first year with money left, it would be 2027.
+  it('Leftover money is asked about for one full year', () => {
+    const projection = project(plan(1, { startMonth: '2027-07', members: [member('1935-01')], incomes: [monthly()] }))
+
+    expect(leftOverYear(projection, 'future')!.year).toBe(2028)
+  })
+})
+
+describe('loans', () => {
+  // A monthly rate that compounds to 12% would charge $94.89.
+  it('Interest on a loan is a twelfth of the yearly rate', () => {
+    const [month] = project(plan(1, { loans: [loan({ paymentCents: 0 })] })).months
+
+    expect([month!.interestCents, month!.owedCents]).toEqual([10_000, [1_010_000]])
+  })
+
+  // Spending first, the $200 would be short on the loan.
+  it('Loan payments come before expenses', () => {
+    const projection = project(
+      plan(1, {
+        accounts: [account('cash', 'cash', 500)],
+        expenses: [monthlyExpense(300)],
+        loans: [loan({ annualRate: 0, paymentCents: 40_000 })],
+      }),
+    )
+
+    expect(projection.shortfalls).toEqual([{ month: 2027 * 12, kind: 'expense', sourceId: 'spending', cents: 20_000 }])
+  })
+
+  // At the full $2,000 the sixth payment would take $1,688.83 too much.
+  it('The last loan payment is what is still owed', () => {
+    const { months } = project(plan(7, { accounts: [account('cash', 'cash', 20_000)], loans: [loan()] }))
+
+    expect(months.slice(5).map((m) => [m.loanPaymentCents, m.owedCents[0]])).toEqual([
+      [31_117, 0],
+      [0, 0],
+    ])
+  })
+
+  // Dropped like unpaid spending, the second month would owe $4.00.
+  it('An unpaid loan payment stays owed', () => {
+    const projection = project(
+      plan(2, {
+        accounts: [account('cash', 'cash', 300)],
+        loans: [loan({ balanceCents: 40_000, paymentCents: 40_000 })],
+      }),
+    )
+
+    expect(projection.months.map((m) => m.owedCents[0])).toEqual([10_400, 10_504])
+  })
+
+  // Counting four weeks to a month would give $900.00 a week.
+  it('A lowered expense gives up twelve payments a year', () => {
+    expect([
+      lowerExpense(expense({ amountCents: 2_400_000, frequency: 'yearly' }), 40_000),
+      lowerExpense(expense({ amountCents: 100_000, frequency: 'weekly' }), 40_000),
+    ]).toEqual([1_920_000, 90_769])
+  })
+})
+
+describe('property', () => {
+  // Spent like an account, the home would cover the $1,000. At 3% / 12 it would gain $1,000.00.
+  it('Property changes by its own yearly rate and is never spent', () => {
+    const [month] = project(plan(1, { expenses: [monthlyExpense(1_000)], properties: [property()] })).months
+
+    expect([month!.valueChangeCents, month!.propertyCents, month!.shortfallCents]).toEqual([
+      98_651,
+      [40_098_651],
+      100_000,
+    ])
   })
 })
 
@@ -290,6 +514,33 @@ describe('rounding', () => {
   })
 })
 
+describe('restarting a plan', () => {
+  // Raised by inflation, the salary would become 63,654.00.
+  it('Restarting a plan raises amounts by their own rate', () => {
+    const amount = (cents: number, id: string, rate?: number) =>
+      expense({
+        id,
+        amountCents: cents,
+        growth: rate === undefined ? { kind: 'planExpenseGrowth' } : { kind: 'custom', rate },
+      })
+    const input = plan(600, {
+      incomes: [income({ amountCents: 6_000_000, growth: { kind: 'planSalaryGrowth' } })],
+      expenses: [amount(200_000, 'rent'), amount(100_000, 'own', 0.04)],
+      assumptions: {
+        ...rates({ inflation: 0.03 }),
+        salaryGrowth: { value: { follow: 'none', rate: 0.05 }, source: 'entered' },
+      },
+    })
+    const month = 2029 * 12
+
+    const restarted = restartPlan(input, { month, accounts: { cash: 0 }, properties: {}, loans: {} })!.plan
+
+    expect(restarted.startMonth).toBe('2029-01')
+    expect(restarted.incomes[0]!.amountCents).toBe(6_615_000)
+    expect(restarted.expenses.map((item) => item.amountCents)).toEqual([212_180, 108_160])
+  })
+})
+
 describe("today's and future dollars", () => {
   // Divided by the month's own index, the first balance would be $900.00.
   it('Flows divide by the index of their month and balances by the next', () => {
@@ -297,6 +548,12 @@ describe("today's and future dollars", () => {
 
     expect(Math.round(first!.spendingCents)).toBe(10_000)
     expect(Math.round(first!.netWorthCents)).toBe(89_109)
+
+    // What is owed is read at the end too: 8,100.00 / 1.01.
+    const accounts = [account('cash', 'cash', 2_000)]
+    const assumptions = rates({ inflation: ONE_PERCENT_A_MONTH })
+    const owing = project(plan(1, { accounts, loans: [loan()], assumptions }))
+    expect(Math.round(rollUpYears(owing, 'today')[0]!.owedCents)).toBe(801_980)
   })
 
   // The year's total divided by the last month's index would be $394.10.
@@ -332,6 +589,52 @@ describe("today's and future dollars", () => {
       investmentCents: second!.netWorthCents,
       netWorthCents: second!.netWorthCents,
     })
+
+    // Left over takes off loan payments, and net worth counts property less what is owed.
+    const owing = plan(1, {
+      accounts: [account('cash', 'cash', 2_000)],
+      loans: [loan()],
+      properties: [property({ change: { kind: 'none' } })],
+    })
+    expect(rollUpYears(project(owing), 'future')[0]).toMatchObject({
+      leftOverCents: -200_000,
+      propertyCents: 40_000_000,
+      owedCents: 810_000,
+      netWorthCents: 39_190_000,
+    })
+  })
+})
+
+describe('the breakdown of a month or year', () => {
+  const spending = (cents: number, growth: Expense['growth']) =>
+    plan(4, {
+      accounts: [account('cash', 'cash', 1_000)],
+      expenses: [expense({ amountCents: cents, growth })],
+      assumptions: rates({ inflation: ONE_PERCENT_A_MONTH }),
+    })
+  const START_INDEX = 2027 * 12
+
+  // Rounded month by month and then added, the line would be $5.92.
+  it('Each line of a breakdown is rounded once', () => {
+    const input = spending(150, { kind: 'none' })
+
+    const view = breakdownView(input, { from: START_INDEX, to: START_INDEX + 3, mode: 'today' })!
+
+    expect(view.netWorth.moneyOut).toEqual([{ label: 'Spending', cents: -591 }])
+  })
+
+  // Folded into the spending, the second month would spend $107.83.
+  it('What a rounded breakdown leaves over is named', () => {
+    const input = spending(10_000, { kind: 'planExpenseGrowth' })
+    const second = { from: START_INDEX + 1, to: START_INDEX + 1 }
+
+    const view = breakdownView(input, { ...second, mode: 'today' })!
+
+    expect(view.netWorth.start.cents).toBe(89_109)
+    expect(view.netWorth.moneyOut).toEqual([{ label: 'Spending', cents: -10_000 }])
+    expect(view.netWorth.remainder).toEqual({ label: 'Inflation and rounding', cents: -783 })
+    expect(view.netWorth.end.cents).toBe(78_326)
+    expect(breakdownView(input, { ...second, mode: 'future' })!.netWorth.remainder).toBeNull()
   })
 })
 
@@ -358,6 +661,9 @@ describe('limits', () => {
     const accounts = investment(1_000_000_000_000, { annualReturn: 0.5 })
 
     expect(simulatePlan(plan(600, { accounts }))).toEqual({ ok: false, reason: 'too-large' })
+
+    const loans = [loan({ balanceCents: 100_000_000_000_000, annualRate: 0.5, paymentCents: 0 })]
+    expect(simulatePlan(plan(600, { loans }))).toEqual({ ok: false, reason: 'too-large' })
   })
 })
 
@@ -420,7 +726,7 @@ describe('for developers', () => {
     expect(summary.projection.shortfalls).toEqual(full.projection.shortfalls)
   })
 
-  it('Engine version: 1', () => {
-    expect([ENGINE_VERSION, project(plan(1, { startMonth: START })).engineVersion]).toEqual([1, 1])
+  it('Engine version: 2', () => {
+    expect([ENGINE_VERSION, project(plan(1, { startMonth: START })).engineVersion]).toEqual([2, 2])
   })
 })

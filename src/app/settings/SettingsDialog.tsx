@@ -1,11 +1,15 @@
 import { Settings } from 'lucide-react'
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { BackupSection } from '@/app/backup/BackupSection'
+import { VersionsSection } from '@/app/backup/VersionsSection'
 import { isAppleTouchDevice, useInstall } from '@/app/settings/install'
+import { closeSettings, openSettings, settingsClosed, useSettings } from '@/app/settings/settingsOpen'
 import { useTheme, type ThemeChoice } from '@/app/settings/theme'
 import { DeleteAllData } from '@/app/storage/DeleteAllData'
 import { APP_VERSION, applyUpdate, useOfflineReady, useUpdateState } from '@/app/update/update'
 import { readPersistence } from '@/data/persistence'
 import { getStorageState, subscribeStorageState } from '@/data/storageState'
+import { AboutYourData } from '@/shared/AboutYourData'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { Skeleton } from '@/shared/ui/skeleton'
@@ -17,12 +21,19 @@ const PROMISE = {
   notPromised: 'Your browser may delete this data if space runs low or the app goes unused.',
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+type SectionProps = {
+  title: string
+  /** For a section that Settings can be opened at, which puts focus on its heading. */
+  headingRef?: Ref<HTMLHeadingElement>
+  children: ReactNode
+}
+
+function Section({ title, headingRef, children }: SectionProps) {
   const id = useId()
 
   return (
     <section aria-labelledby={id} className="flex flex-col items-start gap-2">
-      <h3 id={id} className="text-lg font-semibold">
+      <h3 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-lg font-semibold">
         {title}
       </h3>
       {children}
@@ -83,7 +94,7 @@ function StorageSection({ opening }: { opening: boolean }) {
   return (
     <Section title="Storage">
       {opening || !promise ? <Skeleton className="h-6 w-full" /> : <p>{PROMISE[promise]}</p>}
-      <p>Your data stays on this device. It doesn't sync to your other devices.</p>
+      <AboutYourData level="h4" />
     </Section>
   )
 }
@@ -113,46 +124,70 @@ function focusStarterForm(): void {
 
 /** The Settings button and what it opens. */
 export function SettingsDialog() {
-  const [open, setOpen] = useState(false)
+  const open = useSettings((state) => state.open)
+  const quiet = useSettings((state) => state.quiet)
+  const section = useSettings((state) => state.section)
+  const versions = useRef<HTMLHeadingElement>(null)
   const [deleting, setDeleting] = useState(false)
   // Set when the dialog closes because the data is gone, which decides where focus goes.
   const [deleted, setDeleted] = useState(false)
   const { status } = useSyncExternalStore(subscribeStorageState, getStorageState)
   // Without storage there is nothing to say about the data, and nothing to install for.
   const usable = status !== 'unavailable'
+  // Data that cannot be opened is copied from the screen that says so, and in the other states there is none to read.
+  const backup = status === 'opening' || status === 'ready' || status === 'updatedElsewhere'
 
   function update() {
     // Closed first, because what the update has to say appears in the bar behind this dialog.
-    setOpen(false)
+    closeSettings()
     void applyUpdate()
   }
 
   function onOpenChange(next: boolean) {
     // A deletion that has started cannot be taken back, so the dialog stays to show how it goes.
     if (!next && deleting) return
-    if (next) setDeleted(false)
-    setOpen(next)
+    if (!next) return closeSettings()
+    setDeleted(false)
+    openSettings()
   }
 
   function closeAfterDeletion() {
     setDeleted(true)
-    setOpen(false)
+    closeSettings()
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      onOpenChangeComplete={(next) => !next && deleted && focusStarterForm()}
+      onOpenChangeComplete={(next) => {
+        if (next) return void (section === 'versions' && versions.current?.parentElement?.scrollIntoView())
+        if (deleted) focusStarterForm()
+        settingsClosed()
+      }}
     >
-      <DialogTrigger render={<Button variant="outline" />}>
+      <DialogTrigger data-settings-trigger render={<Button variant="outline" />}>
         <Settings aria-hidden="true" />
         Settings
       </DialogTrigger>
-      <DialogContent showCloseButton={!deleting} finalFocus={!deleted}>
+      <DialogContent
+        showCloseButton={!deleting}
+        initialFocus={section === 'versions' ? versions : undefined}
+        finalFocus={!deleted && !quiet}
+      >
         <DialogTitle>Settings</DialogTitle>
         <ThemeSection />
         {usable && <InstallSection />}
+        {backup && (
+          <Section title="Backup">
+            <BackupSection />
+          </Section>
+        )}
+        {backup && (
+          <Section title="Earlier versions" headingRef={versions}>
+            <VersionsSection />
+          </Section>
+        )}
         {usable && <StorageSection opening={status === 'opening'} />}
         <VersionSection onUpdate={update} />
         {usable && (

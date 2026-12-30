@@ -94,6 +94,9 @@
   --destructive: #b3261e;
   --destructive-surface: #fcebea;
   --chart-cash: #e4e1ea;
+  --chart-retirement: #cbc5d6;
+  --chart-property: #f1eff4;
+  --chart-debt: #ffffff;
   color-scheme: light;
 }
 
@@ -119,6 +122,9 @@
   --destructive: #f59a93;
   --destructive-surface: #3a1f1f;
   --chart-cash: #433d51;
+  --chart-retirement: #5c536d;
+  --chart-property: #2d2937;
+  --chart-debt: #1e1b24;
   color-scheme: dark;
 }
 
@@ -155,6 +161,9 @@
   --color-destructive: var(--destructive);
   --color-destructive-surface: var(--destructive-surface);
   --color-chart-cash: var(--chart-cash);
+  --color-chart-retirement: var(--chart-retirement);
+  --color-chart-property: var(--chart-property);
+  --color-chart-debt: var(--chart-debt);
 }
 
 @layer base {

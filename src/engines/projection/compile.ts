@@ -1,22 +1,18 @@
+import { accountType, isCash } from '@/domain/accountTypes'
 import { splitAnnualCents } from '@/domain/money'
 import { toMonthIndex } from '@/domain/months'
-import type { DateRef, Expense, Income, PlanDoc } from '@/domain/plan'
-import { monthlyFeeRate, monthlyRate } from './rates'
+import type { Contribution, Expense, Income, PlanDoc } from '@/domain/plan'
+import { itemGrowth, monthAtAge, paidAtOnce, resolveDateRef, savingRate } from '@/domain/planRules'
+import { monthlyFeeRate, monthlyRate, type CompiledItem } from './rates'
+import {
+  compileMatches,
+  type CompiledMatch,
+  type CompiledSaving,
+  type PaycheckSaving,
+  type SavingAmount,
+} from './savings'
 
 export type MonthlyReturn = (accountIndex: number, monthIndex: number) => number
-
-/** An income or expense with every date and rate resolved. */
-export type CompiledItem = {
-  id: string
-  /** Posts in the months from start up to, not including, end. */
-  start: number
-  end: number
-  /** The amount before growth in each calendar month, January first. */
-  amounts: number[]
-  growthRate: number
-  /** The month the amount is entered for, from which its growth is counted. */
-  baseMonth: number
-}
 
 export type CompiledPlan = {
   startMonth: number
@@ -29,106 +25,123 @@ export type CompiledPlan = {
   expenses: CompiledItem[]
   /** The account income is paid into. */
   incomeAccount: number
-  /** The order spending draws accounts in: cash first, then investments, each in creation order. */
+  /** Savings from pay in the stored order, without those that cannot post. */
+  paycheckSavings: PaycheckSaving[]
+  matches: CompiledMatch[]
+  /** Savings from what is left, in the order they are filled. */
+  leftoverSavings: CompiledSaving[]
+  /** Where money still left goes, or null when it stays in the account that receives income. */
+  restAccount: number | null
+  /** The order spending draws accounts in: cash first, then the others it may use, each in creation order. */
   drawOrder: number[]
   monthlyReturn: MonthlyReturn
   monthlyFeeRates: number[]
+  /** In the order of the plan. */
+  monthlyValueRates: number[]
 }
 
 const PER_YEAR = { monthly: 12, yearly: 1, weekly: 52, biweekly: 26 } as const
 
-type Member = PlanDoc['members'][number]
+export { resolveDateRef }
 
-const monthAtAge = (member: Member, age: number) => toMonthIndex(member.birthMonth) + age * 12
-
-const memberOf = (plan: PlanDoc, id: string) => plan.members.find((member) => member.id === id)!
-
-export function resolveDateRef(ref: DateRef, plan: PlanDoc): number {
-  switch (ref.at) {
-    case 'planStart':
-      return toMonthIndex(plan.startMonth)
-    case 'planEnd':
-      return monthAtAge(plan.members[0]!, plan.members[0]!.endAge.value)
-    case 'month':
-      return toMonthIndex(ref.month)
-    case 'age':
-      return monthAtAge(memberOf(plan, ref.memberId), ref.age)
-    case 'retirement': {
-      const member = memberOf(plan, ref.memberId)
-      return monthAtAge(member, member.retirementAge)
-    }
-  }
-}
-
-function planGrowthRate(plan: PlanDoc, key: 'salaryGrowth' | 'expenseGrowth'): number {
-  const chosen = plan.assumptions[key].value
-  return chosen.follow === 'inflation' ? plan.assumptions.inflation.value : chosen.rate
-}
+/** A yearly amount as the share of each calendar month, January first. */
+const spread = (annualCents: number) =>
+  Array.from({ length: 12 }, (_, index) => splitAnnualCents(annualCents, index + 1))
 
 function compileItem(plan: PlanDoc, item: Income | Expense): CompiledItem {
-  const { id, amountCents, frequency, growth } = item
+  const { id, amountCents, frequency } = item
   const start = resolveDateRef(item.start, plan)
-  // Amounts that follow something are entered in plan-start dollars, even when they begin later.
-  const following = (growthRate: number) => ({ growthRate, baseMonth: toMonthIndex(plan.startMonth) })
-  const fromOwnStart = (growthRate: number) => ({ growthRate, baseMonth: start })
-
-  const grown = () => {
-    switch (growth.kind) {
-      case 'planSalaryGrowth':
-        return following(planGrowthRate(plan, 'salaryGrowth'))
-      case 'planExpenseGrowth':
-        return following(planGrowthRate(plan, 'expenseGrowth'))
-      case 'inflation':
-        return following(plan.assumptions.inflation.value)
-      case 'custom':
-        return fromOwnStart(growth.rate)
-      case 'none':
-        return fromOwnStart(0)
-    }
-  }
+  const { rate, followsPlan } = itemGrowth(plan, item)
+  const grown = { growthRate: rate, baseMonth: followsPlan ? toMonthIndex(plan.startMonth) : start }
 
   if (frequency === 'once') {
     // A one-time amount has a date and no end.
-    return { id, start, end: start + 1, amounts: Array<number>(12).fill(amountCents), ...grown() }
+    return { id, start, end: start + 1, amounts: Array<number>(12).fill(amountCents), ...grown }
   }
 
   const annualCents = amountCents * PER_YEAR[frequency]
-  return {
-    id,
-    start,
-    end: resolveDateRef(item.end, plan),
-    amounts: Array.from({ length: 12 }, (_, index) => splitAnnualCents(annualCents, index + 1)),
-    ...grown(),
+  const { payMonth } = item
+  const amounts =
+    payMonth === null
+      ? spread(annualCents)
+      : Array.from({ length: 12 }, (_, index) => (index + 1 === payMonth ? annualCents : 0))
+  return { id, start, end: resolveDateRef(item.end, plan), amounts, ...grown }
+}
+
+/**
+ * A saving has no start of its own: a set amount is entered in plan-start dollars and runs up to `end`. From pay that
+ * arrives at once, a year of it is due in every month, and the months without pay post none of it.
+ */
+function compileSavingAmount(plan: PlanDoc, { id, amount }: Contribution, end: number, atOnce: boolean): SavingAmount {
+  if (amount.kind === 'percent') return amount
+  const { cents, frequency, growth } = amount
+  const start = toMonthIndex(plan.startMonth)
+  const growthRate = savingRate(plan, growth)
+  const annualCents = cents * PER_YEAR[frequency]
+  const amounts = atOnce ? Array<number>(12).fill(annualCents) : spread(annualCents)
+  return { kind: 'amount', schedule: { id, start, end, amounts, growthRate, baseMonth: start } }
+}
+
+function compileSavings(plan: PlanDoc, incomes: CompiledItem[], incomeAccount: number, endMonth: number) {
+  const paycheck: PaycheckSaving[] = []
+  const leftover: CompiledSaving[] = []
+  for (const item of plan.contributions) {
+    const account = plan.accounts.findIndex(({ id }) => id === item.accountId)
+    const position = plan.incomes.findIndex(({ id }) => id === item.incomeId)
+    const income = position === -1 ? null : position
+    // Saving into the account that receives the pay moves nothing, and a deleted income leaves nothing to save.
+    if (account === incomeAccount || (item.incomeId !== null && income === null)) continue
+    const end = income === null ? endMonth : incomes[income]!.end
+    const atOnce = item.from === 'paycheck' && paidAtOnce(plan.incomes[position]!)
+    const amount = compileSavingAmount(plan, item, end, atOnce)
+    const saving = { id: item.id, account, income, amount }
+    if (item.from === 'leftover') leftover.push(saving)
+    // A saving from pay always names an income.
+    else paycheck.push({ ...saving, income: income!, match: item.match })
   }
+  return { paycheckSavings: paycheck, matches: compileMatches(plan.accounts, paycheck), leftoverSavings: leftover }
 }
 
 export function compilePlan(plan: PlanDoc): CompiledPlan {
   const member = plan.members[0]!
   const { assumptions } = plan
   const indexes = plan.accounts.map((_, index) => index)
+  const cash = plan.accounts.map(isCash)
   const drawOrder = [
-    ...indexes.filter((index) => plan.accounts[index]!.type === 'cash'),
-    ...indexes.filter((index) => plan.accounts[index]!.type === 'investment'),
+    ...indexes.filter((index) => cash[index]),
+    ...indexes.filter((index) => !cash[index] && accountType(plan.accounts[index]!.type).spendable),
   ]
 
   const returns = plan.accounts.map((account) => {
-    const planReturn = account.type === 'cash' ? assumptions.cashReturn : assumptions.investmentReturn
+    const planReturn = isCash(account) ? assumptions.cashReturn : assumptions.investmentReturn
     return monthlyRate(account.annualReturn ?? planReturn.value)
   })
 
+  const incomes = plan.incomes.map((item) => compileItem(plan, item))
+  const incomeAccount = drawOrder[0]!
+  const endMonth = monthAtAge(member, member.endAge.value)
+  const chosen = plan.leftover
+  const restAccount = chosen?.to === 'account' ? plan.accounts.findIndex(({ id }) => id === chosen.accountId) : null
+
   return {
     startMonth: toMonthIndex(plan.startMonth),
-    endMonth: monthAtAge(member, member.endAge.value),
+    endMonth,
     birthMonth: toMonthIndex(member.birthMonth),
     retirementMonth: monthAtAge(member, member.retirementAge),
-    incomes: plan.incomes.map((item) => compileItem(plan, item)),
+    incomes,
     expenses: plan.expenses.map((item) => compileItem(plan, item)),
-    incomeAccount: drawOrder[0]!,
+    incomeAccount,
+    ...compileSavings(plan, incomes, incomeAccount, endMonth),
+    restAccount: restAccount === incomeAccount ? null : restAccount,
     drawOrder,
     monthlyReturn: (accountIndex) => returns[accountIndex]!,
     monthlyFeeRates: plan.accounts.map((account) =>
       // The plan's fee is for investments. A cash account pays one only if it has its own.
-      monthlyFeeRate(account.annualFee ?? (account.type === 'investment' ? assumptions.investmentFee.value : 0)),
+      monthlyFeeRate(account.annualFee ?? (isCash(account) ? 0 : assumptions.investmentFee.value)),
     ),
+    monthlyValueRates: plan.properties.map(({ change }) => {
+      if (change.kind === 'custom') return monthlyRate(change.rate)
+      return change.kind === 'inflation' ? monthlyRate(assumptions.inflation.value) : 0
+    }),
   }
 }

@@ -1,25 +1,38 @@
 import { cn } from 'cn'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
+import { toMonthIndex } from '@/domain/months'
+import type { PlanDoc } from '@/domain/plan'
 import type { DollarMode } from '@/engines/projection/summary'
 import type { Projection } from '@/engines/projection/simulate'
+import { formatMonth } from '@/shared/format'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/shared/ui/table'
 import { useTall, useWide } from '@/shared/useWide'
-import { tableView, type TableRow as Figures } from '../services/resultsView'
+import { tableView, type Column as Key, type TableRow as Figures, type TableView } from '../services/resultsView'
+import { BreakdownDialog, type Span } from './BreakdownDialog'
 
 const COLUMNS = [
   ['netWorth', 'Net worth'],
   ['income', 'Income'],
   ['spending', 'Spending'],
+  ['loanPayments', 'Loan payments'],
+  ['saved', 'You saved'],
+  ['match', 'Employer adds'],
   ['leftOver', 'Left over'],
   ['shortfall', 'Shortfall'],
   ['growth', 'Growth after fees'],
   ['cash', 'Cash'],
   ['investments', 'Investments'],
-] as const
+  ['retirement', 'Retirement accounts'],
+  ['property', 'Property'],
+  ['owed', 'Owed'],
+] as const satisfies readonly (readonly [Key, string])[]
 
 type Column = (typeof COLUMNS)[number]
+
+// Columns that only some plans have, which cannot be known while the plan loads.
+const SOME_PLANS: readonly Key[] = ['loanPayments', 'saved', 'match', 'shortfall', 'retirement', 'property', 'owed']
 
 /** The header row. In a region of a fixed height it stays at the top while the rows scroll under it. */
 function Header({ columns, fixed }: { columns: readonly Column[]; fixed?: boolean }) {
@@ -47,7 +60,12 @@ function Row({ row, columns, name }: { row: Figures; columns: readonly Column[];
 
   return (
     <TableRow className={surface}>
-      <TableHead scope="row" className={cn('sticky left-0 z-1 font-normal', surface)}>
+      {/* Named for itself, so that the buttons in it do not become part of every cell's row header. */}
+      <TableHead
+        scope="row"
+        aria-label={row.detail === null ? row.label : `${row.label} ${row.detail}`}
+        className={cn('sticky left-0 z-1 font-normal', surface)}
+      >
         {name}
       </TableHead>
       {columns.map(([key]) => (
@@ -71,15 +89,40 @@ function Row({ row, columns, name }: { row: Figures; columns: readonly Column[];
   )
 }
 
-export function ProjectionTable({ projection, mode }: { projection: Projection; mode: DollarMode }) {
+type Unit = 'month' | 'year'
+
+/** What the breakdown can show: every year and every month of the table, in order. */
+function spansOf({ years }: TableView): Record<Unit, Span[]> {
+  return {
+    year: years.map(({ key, label, months }) => ({
+      key,
+      title: label,
+      from: toMonthIndex(months[0]!.key),
+      to: toMonthIndex(months.at(-1)!.key),
+    })),
+    month: years.flatMap(({ months }) =>
+      months.map(({ key }) => {
+        const month = toMonthIndex(key)
+        return { key, title: formatMonth(month), from: month, to: month }
+      }),
+    ),
+  }
+}
+
+type Props = { plan: PlanDoc; projection: Projection; mode: DollarMode }
+
+export function ProjectionTable({ plan, projection, mode }: Props) {
   const view = useMemo(() => tableView(projection, mode), [projection, mode])
+  const spans = useMemo(() => spansOf(view), [view])
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const [breakdown, setBreakdown] = useState<{ unit: Unit; key: string; open: boolean } | null>(null)
+  const detailButtons = useRef(new Map<string, HTMLButtonElement>())
   const wide = useWide()
   const tall = useTall()
   const fixed = wide && tall
   const heading = useId()
   const captions = useId()
-  const columns = COLUMNS.filter(([key]) => view.hasShortfall || key !== 'shortfall')
+  const columns = COLUMNS.filter(([key]) => view.shows[key])
 
   const toggle = (year: string) =>
     setOpen((years) => {
@@ -87,6 +130,41 @@ export function ProjectionTable({ projection, mode }: { projection: Projection; 
       if (!next.delete(year)) next.add(year)
       return next
     })
+
+  const rows = breakdown ? spans[breakdown.unit] : []
+  const shown = rows.findIndex((span) => span.key === breakdown?.key)
+  // A plan replaced in another tab may no longer have the row on show.
+  if (breakdown && shown === -1) setBreakdown(null)
+
+  const detailsButton = (unit: Unit, key: string, label: string, text: string, className: string) => (
+    <button
+      type="button"
+      ref={(button) => {
+        if (!button) return
+        detailButtons.current.set(key, button)
+        return () => void detailButtons.current.delete(key)
+      }}
+      aria-label={`Details for ${label}`}
+      onClick={() => setBreakdown({ unit, key, open: true })}
+      className={cn('min-h-6 rounded-md text-left text-link underline underline-offset-4', className)}
+    >
+      {text}
+    </button>
+  )
+
+  function closeBreakdown() {
+    if (!breakdown) return
+    // Focus goes to the row last shown, so its year has to be open.
+    if (breakdown.unit === 'month') setOpen((years) => new Set(years).add(breakdown.key.slice(0, 4)))
+    setBreakdown({ ...breakdown, open: false })
+  }
+
+  /** The button of the row shown last. The dialog focuses it without scrolling, so it is brought into view first. */
+  function returnFocus() {
+    const button = detailButtons.current.get(breakdown?.key ?? '')
+    button?.scrollIntoView({ block: 'nearest' })
+    return button ?? true
+  }
 
   return (
     <section className="flex flex-col gap-4">
@@ -133,10 +211,16 @@ export function ProjectionTable({ projection, mode }: { projection: Projection; 
                   </span>
                 </button>
               )
-              const rows = [<Row key={year.key} row={year} columns={columns} name={button} />]
+              const name = (
+                <div className="flex flex-col items-start">
+                  {button}
+                  {detailsButton('year', year.key, year.key, 'Details', 'ml-5')}
+                </div>
+              )
+              const rows = [<Row key={year.key} row={year} columns={columns} name={name} />]
               if (expanded) {
                 for (const month of year.months) {
-                  const name = <span className="pl-6 whitespace-nowrap">{month.label}</span>
+                  const name = detailsButton('month', month.key, month.label, month.label, 'ml-6 whitespace-nowrap')
                   rows.push(<Row key={month.key} row={month} columns={columns} name={name} />)
                 }
               }
@@ -145,14 +229,28 @@ export function ProjectionTable({ projection, mode }: { projection: Projection; 
           </TableBody>
         </Table>
       </div>
+      {breakdown && shown !== -1 && (
+        <BreakdownDialog
+          plan={plan}
+          mode={mode}
+          unit={breakdown.unit}
+          span={rows[shown]!}
+          previous={rows[shown - 1]}
+          next={rows[shown + 1]}
+          open={breakdown.open}
+          onStep={({ key }) => setBreakdown({ ...breakdown, key })}
+          onClose={closeBreakdown}
+          onClosed={() => setBreakdown(null)}
+          finalFocus={returnFocus}
+        />
+      )}
     </section>
   )
 }
 
 /** Stands where the table will be while the plan loads. */
 export function TableSkeleton() {
-  // Whether there is a shortfall is not known yet.
-  const columns = COLUMNS.filter(([key]) => key !== 'shortfall')
+  const columns = COLUMNS.filter(([key]) => !SOME_PLANS.includes(key))
 
   return (
     <div className="relative isolate overflow-x-auto">

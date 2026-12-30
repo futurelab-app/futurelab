@@ -1,5 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
+import { fullFinances, openStored } from './finances'
 import { expect, test } from './fixtures'
+import { checkScreen } from './screens'
 import { answer, ANSWERS, createPlan, RESULT, submit, type Answers } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
 
@@ -49,10 +51,10 @@ const painted = (page: Page, color: string, top = 0) =>
     [color, top] as const,
   )
 
-// Below the legend and the labels of the marks.
-const PLOT_TOP = 80
+// Below the labels of the marks.
+const PLOT_TOP = 48
 
-/** Waits until the plot, not only the legend, holds both areas in these colors. */
+/** Waits until the plot holds both areas in these colors. */
 async function expectDrawn(page: Page, colors = LIGHT) {
   for (const color of [colors.investment, colors.cash, colors.edge]) {
     await expect.poll(() => painted(page, color, PLOT_TOP), color).toBeGreaterThan(100)
@@ -97,7 +99,7 @@ test('draws both areas in the colors of the theme, under the verdict and over th
   await expect.poll(() => painted(page, LIGHT.warning, PLOT_TOP)).toBeGreaterThan(100)
 
   const top = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y
-  expect(await top(heading(page, "today's"))).toBeGreaterThan(await top(page.getByText(/is not invested:/)))
+  expect(await top(heading(page, "today's"))).toBeGreaterThan(await top(page.getByText(/is left over in/)))
   expect(await top(page.getByRole('heading', { name: /^Year by year/ }))).toBeGreaterThan(await top(chart(page)))
   expect((await chart(page).boundingBox())!.height).toBe(page.viewportSize()!.width < 640 ? 256 : 320)
 })
@@ -106,7 +108,7 @@ test('is an image labelled with its years, the verdict and where the values are'
   await create(page, ANSWERS)
 
   await expect(chart(page)).toHaveAccessibleName(
-    `Net worth by month, 2027 to 2054. ${RESULT} The table below lists the values.`,
+    `Net worth by month, 2027 to 2054. ${RESULT} In December 2054: Investments $0, Cash $0, Net worth $0. The table below lists the values.`,
   )
 })
 
@@ -117,7 +119,7 @@ test('follows the dollar switch and the theme', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Future dollars', exact: true }).click()
   await expect(heading(page, 'future')).toBeVisible()
-  await expect(chart(page)).toHaveAccessibleName(/\$1,730,000 in total\. The table below/)
+  await expect(chart(page)).toHaveAccessibleName(/\$1,730,000 in total\. In December 2086: /)
   await expectDrawn(page)
 
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -223,6 +225,81 @@ test('lets nothing lie over the tabs, its tooltip included', async ({ page, hasT
     }
   })
   expect(where).toEqual({ overlaps: true, tabsOnTop: true })
+})
+
+const legend = (page: Page) =>
+  page.getByRole('heading', { level: 2, name: /^Net worth/ }).locator('xpath=following-sibling::ul')
+
+const EVERY_SERIES = ['Investments', 'Retirement accounts', 'Cash', 'Property', 'Debts', 'Net worth']
+
+async function openFinances(page: Page, context: BrowserContext, plan: object = fullFinances()) {
+  // A notice that is still fading in would be checked for contrast halfway.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.install({ time: new Date('2027-01-15T12:00:00') })
+  await openStored(page, context, plan)
+  await expect(chart(page)).toBeVisible()
+}
+
+for (const [scheme, colors] of [
+  ['light', { retirement: '#cbc5d6', property: '#f1eff4', debt: '#ffffff' }],
+  ['dark', { retirement: '#5c536d', property: '#2d2937', debt: '#1e1b24' }],
+] as const) {
+  test(`names and draws six kinds of money, in the ${scheme} theme`, async ({ page, context }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await openFinances(page, context)
+
+    await expect(legend(page).getByRole('listitem')).toHaveText(EVERY_SERIES)
+    for (const color of Object.values(colors)) {
+      await expect.poll(() => painted(page, color, PLOT_TOP), color).toBeGreaterThan(100)
+    }
+    await expectFitted(page)
+    await checkScreen(page)
+  })
+}
+
+test('lists only what the plan has: cash and net worth for cash alone', async ({ page, context }) => {
+  const plan = fullFinances()
+  await openFinances(page, context, { ...plan, accounts: plan.accounts.slice(0, 1), properties: [], loans: [] })
+
+  await expect(legend(page).getByRole('listitem')).toHaveText(['Cash', 'Net worth'])
+})
+
+test('wraps the legend at 320px, with every entry whole and no sideways scrolling', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await openFinances(page, context)
+
+  const boxes = []
+  for (const entry of await legend(page).getByRole('listitem').all()) boxes.push((await entry.boundingBox())!)
+
+  expect(boxes).toHaveLength(6)
+  expect(new Set(boxes.map((box) => box.y)).size).toBeGreaterThan(1)
+  for (const box of boxes) {
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  }
+  // Above the plot, never over it.
+  const plot = (await chart(page).boundingBox())!
+  expect(Math.max(...boxes.map((box) => box.y + box.height))).toBeLessThanOrEqual(plot.y)
+  await checkScreen(page)
+})
+
+test('lists a debt below zero in the tooltip, and net worth as assets less debts', async ({
+  page,
+  context,
+  hasTouch,
+}) => {
+  await openFinances(page, context)
+  await point(page, 0.2, hasTouch!)
+
+  const figure = (label: string) =>
+    chart(page).getByText(label, { exact: true }).locator('xpath=following-sibling::span').last()
+  await expect(figure('Debts')).toHaveText(/^-\$[\d,]+$/)
+
+  const values = []
+  for (const label of EVERY_SERIES) values.push(Number((await figure(label).textContent())!.replace(/[$,]/g, '')))
+  const net = values.pop()!
+  // Each of the six figures is rounded on its own.
+  expect(Math.abs(values.reduce((sum, value) => sum + value, 0) - net)).toBeLessThanOrEqual(3)
 })
 
 const NOTHING: Answers = { ...ANSWERS, cash: '0', investments: '0', income: '0', spending: '0' }

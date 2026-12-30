@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlanDoc } from '@/domain/plan'
+import { NEWER_DATABASE } from './newer'
 import { starter } from './plans'
 import { closeAndDeleteAll, connect, done, tab } from './tabs'
 
@@ -393,7 +394,7 @@ describe('in read-only mode', () => {
     await openScreen()
     await type(RETURN, '4')
 
-    await act(async () => void (await connect(indexedDB.open('futurelab', 20))))
+    await act(async () => void (await connect(indexedDB.open('futurelab', NEWER_DATABASE))))
     await until(() => input(RETURN).readOnly)
     await wait(500)
     await leave(RETURN)

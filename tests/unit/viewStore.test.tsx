@@ -48,4 +48,15 @@ describe('the chosen kind of dollars', () => {
     act(() => mode.current[1]('future'))
     expect(mode.current[0]).toBe('future')
   })
+
+  it('can be set without a screen, as a restore does', async () => {
+    vi.resetModules()
+    const { setDollarMode, useDollarMode } = await import('@/features/firelab/viewStore')
+    const mode = renderHook(() => useDollarMode()).result
+
+    act(() => setDollarMode('future'))
+
+    expect(mode.current[0]).toBe('future')
+    expect(localStorage.getItem(KEY)).toBe('future')
+  })
 })

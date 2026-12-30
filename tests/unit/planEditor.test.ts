@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import 'fake-indexeddb/auto'
+import { liveQuery } from 'dexie'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PlanDoc } from '@/domain/plan'
+import { rawPut, tables } from './database'
+import { NEWER_DATABASE, NEWER_FORMAT } from './newer'
 import { entered, starter } from './plans'
 import { closeAndDeleteAll, connect, done, tab } from './tabs'
 
@@ -126,7 +130,7 @@ describe('changing the plan', () => {
   it('writes nothing over a plan from a newer version', async () => {
     const app = await withPlan()
     const database = await connect(indexedDB.open('futurelab'))
-    const newer = { ...(await app.readPlan())!, schemaVersion: 2 }
+    const newer = { ...(await app.readPlan())!, schemaVersion: NEWER_FORMAT }
     await done(database.transaction('plans', 'readwrite').objectStore('plans').put(newer))
 
     expect(await app.changePlan(returns(0.04))).toEqual({ ok: false, reason: 'readOnly' })
@@ -135,7 +139,7 @@ describe('changing the plan', () => {
 
   it('writes nothing once another tab has upgraded the database', async () => {
     const app = await withPlan()
-    await connect(indexedDB.open('futurelab', 20))
+    await connect(indexedDB.open('futurelab', NEWER_DATABASE))
 
     expect(await app.changePlan(returns(0.04))).toEqual({ ok: false, reason: 'readOnly' })
   })
@@ -168,6 +172,161 @@ describe('telling this tab from others', () => {
     expect(app.changedElsewhereSince(1, latest)).toBe(true)
     expect(app.changedElsewhereSince(3, latest)).toBe(false)
     expect(app.changedElsewhereSince(latest.revision, latest)).toBe(false)
+  })
+})
+
+type Tab = Awaited<ReturnType<typeof openTab>>
+
+/** Another plan than the saved one, told apart by its inflation rate. */
+const replacement = (change: Partial<PlanDoc> = {}) => ({ ...inflates(0.05)(starterPlan()), ...change })
+
+/** Replaces the plan that the tab sees now. */
+async function replaceFrom(app: Tab, incoming = replacement()) {
+  const { id, revision } = (await app.readPlan())!
+  return app.replaceCurrentPlan(incoming, { reason: 'restore', expected: { id, revision } })
+}
+
+const versionPlans = async () => (await tables()).versions.map((version) => (version as { plan: PlanDoc }).plan)
+
+describe('replacing the plan', () => {
+  it.each([
+    ['the new plan has the same id', {}],
+    ['the new plan has another id', { id: 'other' }],
+    ['the new plan came with a lower revision', { revision: 1 }],
+  ])('a form opened earlier in another tab gets a conflict when %s', async (_name, change) => {
+    const app = await withPlan()
+    await app.changePlan(returns(0.03))
+    await app.changePlan(returns(0.04))
+    const other = await openTab()
+    // A form remembers the revision it was opened from.
+    const seen = (await other.readPlan())!.revision
+
+    expect((await replaceFrom(app, replacement(change))).ok).toBe(true)
+
+    const result = await other.changePlan(returns(0.09), (latest) => other.changedElsewhereSince(seen, latest))
+    expect(result).toEqual({ ok: false, reason: 'conflict', latest: await app.readPlan() })
+    expect((await app.readPlan())!.assumptions.investmentReturn.value).toBe(0.06)
+    expect((await app.readPlan())!.revision).toBe(4)
+  })
+
+  it('is not taken for another tab’s save', async () => {
+    const app = await withPlan()
+
+    await replaceFrom(app, replacement({ id: 'other' }))
+
+    expect(app.changedElsewhereSince(1, (await app.readPlan())!)).toBe(false)
+  })
+
+  it('does not count another tab’s save as its own once revisions have started over', async () => {
+    const app = await withPlan()
+    await app.changePlan(returns(0.04))
+    const database = await connect(indexedDB.open('futurelab'))
+    await done(database.transaction('plans', 'readwrite').objectStore('plans').clear())
+
+    await app.replaceCurrentPlan(starterPlan(), { reason: 'restore', expected: null })
+    const other = await openTab()
+    await other.changePlan(inflates(0.04))
+
+    const latest = (await app.readPlan())!
+    expect(latest.revision).toBe(2)
+    expect(app.changedElsewhereSince(1, latest)).toBe(true)
+  })
+
+  it('keeps a change queued before it, and applies one queued after it to the new plan', async () => {
+    const app = await withPlan()
+
+    const [before, replaced, after] = await Promise.all([
+      app.changePlan(returns(0.04)),
+      app.replaceCurrentPlan(replacement(), { reason: 'restart', expected: { id: starterPlan().id, revision: 2 } }),
+      app.changePlan(charges(0.01)),
+    ])
+
+    expect([before.ok, replaced.ok, after.ok]).toEqual([true, true, true])
+    expect((await versionPlans()).map((plan) => plan.assumptions.investmentReturn.value)).toEqual([0.04])
+    const { assumptions, revision } = (await app.readPlan())!
+    expect(revision).toBe(4)
+    expect([assumptions.investmentReturn.value, assumptions.inflation.value, assumptions.investmentFee.value]).toEqual([
+      0.06, 0.05, 0.01,
+    ])
+  })
+
+  it.each([
+    ['two calls of one tab', (app: Tab) => Promise.resolve(app)],
+    ['two tabs', () => openTab()],
+  ])('replaces once when %s ask for the same plan', async (_name, second) => {
+    const app = await withPlan()
+    const other = await second(app)
+    const options = { reason: 'restore', expected: { id: starterPlan().id, revision: 1 } } as const
+
+    const results = await Promise.all([
+      app.replaceCurrentPlan(replacement(), options),
+      other.replaceCurrentPlan(replacement({ id: 'other' }), options),
+    ])
+
+    expect(results.map((result) => result.ok).sort()).toEqual([false, true])
+    expect(results.find((result) => !result.ok)).toEqual({
+      ok: false,
+      reason: 'conflict',
+      latest: await app.readPlan(),
+    })
+    expect(await versionPlans()).toHaveLength(1)
+    expect((await app.readPlan())!.revision).toBe(2)
+  })
+
+  it('counts up with each replacement made in this tab, and only then', async () => {
+    const app = await withPlan()
+    const other = await openTab()
+
+    await app.changePlan(returns(0.04))
+    expect((await app.replaceCurrentPlan(replacement(), { reason: 'restore', expected: null })).ok).toBe(false)
+    expect(app.planGeneration()).toBe(0)
+
+    await replaceFrom(app)
+    await replaceFrom(app)
+
+    expect(app.planGeneration()).toBe(2)
+    expect(other.planGeneration()).toBe(0)
+  })
+
+  it('writes nothing once another tab has upgraded the database', async () => {
+    const app = await withPlan()
+    const before = await tables()
+    await connect(indexedDB.open('futurelab', NEWER_DATABASE))
+
+    const result = await app.replaceCurrentPlan(replacement(), {
+      reason: 'restore',
+      expected: { id: starterPlan().id, revision: 1 },
+    })
+
+    expect(result).toEqual({ ok: false, reason: 'readOnly' })
+    expect(app.planGeneration()).toBe(0)
+    expect(await tables()).toEqual(before)
+  })
+
+  it('writes nothing over a plan from a newer version', async () => {
+    const app = await withPlan()
+    await rawPut({ ...(await app.readPlan())!, schemaVersion: NEWER_FORMAT })
+    const before = await tables()
+
+    expect(await replaceFrom(app)).toEqual({ ok: false, reason: 'readOnly' })
+    expect(await tables()).toEqual(before)
+  })
+
+  it('never shows a screen an empty app or a deletion made elsewhere', async () => {
+    const app = await withPlan()
+    const other = await openTab()
+    const seen: (PlanDoc | null | undefined)[][] = [[], []]
+    const watching = [app, other].map((each, index) =>
+      liveQuery(() => each.readPlanForScreen()).subscribe((plan) => seen[index]!.push(plan)),
+    )
+    await vi.waitFor(() => expect(seen.map((plans) => plans.length)).toEqual([1, 1]))
+
+    await replaceFrom(app, replacement({ id: 'other' }))
+    await vi.waitFor(() => expect(seen.map((plans) => plans.at(-1)?.id)).toEqual(['other', 'other']))
+    watching.forEach((subscription) => subscription.unsubscribe())
+
+    expect(seen.flat().every((plan) => !!plan)).toBe(true)
+    expect([app, other].map((each) => each.getStorageState().status)).toEqual(['ready', 'ready'])
   })
 })
 

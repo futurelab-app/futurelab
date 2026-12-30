@@ -8,6 +8,8 @@ It runs only in your browser and keeps what you enter on your device. There is n
 
 Address: <https://futurelab-app.github.io/futurelab/>
 
+You can enter cash and investment accounts, income, spending, savings with an employer match, property and loans. You can save a backup file of your plan and restore it, on this device or another.
+
 Results are before tax. [How FutureLab calculates](docs/FINANCIAL_ENGINE.md) states every rule and what is left out.
 
 ## Run it

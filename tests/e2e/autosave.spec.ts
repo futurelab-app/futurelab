@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { otherTab, storedRecords, writePlan } from './database'
+import {
+  CURRENT_DATABASE,
+  holdDatabase,
+  NEWER_DATABASE,
+  NEWER_FORMAT,
+  otherTab,
+  storedRecords,
+  writePlan,
+} from './database'
 import { expect, test } from './fixtures'
 import { answer, submit, type Answers } from './starter'
 
@@ -15,7 +23,7 @@ const YEAR = 'Birth year'
 const RETIREMENT = 'Retirement age'
 
 const LASTS = 'Your money lasts until age 95.'
-const left = (amount: string, age = 95) => `About ${amount} would be left at age ${age}.`
+const left = (amount: string, age = 95) => `About ${amount} in cash and investments would be left at age ${age}.`
 const ELSEWHERE = 'This value changed in another tab.'
 const PAST_RETIREMENT = 'You are at or past this age, so income that ends at retirement is not counted.'
 const BIRTH_YEAR_RANGE = 'Enter a birth year from 1927 to 2011.'
@@ -46,6 +54,7 @@ type StoredPlan = {
   revision: number
   assumptions: Record<string, { value: unknown; source: string }>
   members: { birthMonth: string; retirementAge: number; endAge: { value: number; source: string } }[]
+  accounts: unknown[]
   incomes: unknown[]
   expenses: unknown[]
 }
@@ -62,7 +71,8 @@ const planShown = (page: Page) =>
 async function showSide(page: Page, name: 'Plan' | 'Results') {
   await planShown(page)
   const tab = page.getByRole('tab', { name, exact: true })
-  if (await tab.count()) await tab.click()
+  // Asked of the window, because after a resize the tabs take a moment to appear.
+  if (page.viewportSize()!.width < 1024) await tab.click()
 }
 
 async function expectVerdict(page: Page, verdict: string, support?: string) {
@@ -316,7 +326,7 @@ test('lets nothing be edited in a plan from a newer version', async ({ context, 
   await openPlan(page)
   const plan = await storedPlan(page)
   const other = await otherTab(context)
-  await writePlan(other, { ...plan, schemaVersion: 2 }, 10)
+  await writePlan(other, { ...plan, schemaVersion: NEWER_FORMAT }, CURRENT_DATABASE)
   const before = await storedRecords(other)
 
   await page.reload()
@@ -335,14 +345,7 @@ test('keeps unsaved text, ready to copy, after another tab upgrades the database
   await page.bringToFront()
   await field(page, RETURN).fill('4.25x')
 
-  await other.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('futurelab', 20)
-        request.onsuccess = () => resolve()
-        request.onerror = () => reject(request.error)
-      }),
-  )
+  await holdDatabase(other, NEWER_DATABASE)
 
   await expect(sentence(page, 'FutureLab was updated in another tab')).toBeVisible()
   await expect(field(page, RETURN)).not.toBeEditable()
@@ -362,7 +365,7 @@ test('keeps unsaved text, ready to copy, after another tab upgrades the database
 test('opens a plan stored by an earlier version, and changes only what is edited', async ({ context, page }) => {
   const fixture = JSON.parse(readFileSync('tests/fixtures/plan-format-1.json', 'utf8')) as StoredPlan
   const other = await otherTab(context)
-  await writePlan(other, fixture, 10)
+  await writePlan(other, fixture, CURRENT_DATABASE)
   await other.close()
   await open(page)
   await showSide(page, 'Plan')
@@ -374,8 +377,20 @@ test('opens a plan stored by an earlier version, and changes only what is edited
   await expect(field(page, FEES)).toHaveValue('0.1')
   await save(page, FEES, '0.25')
 
+  const added = (items: unknown[], fields: object) => items.map((item) => ({ ...(item as object), ...fields }))
   expect(await storedPlan(page)).toEqual({
     ...fixture,
+    // Saving writes the whole plan in the current format.
+    schemaVersion: 2,
+    changedAt: expect.any(String),
+    accounts: added(fixture.accounts, { balanceMonth: null }),
+    incomes: added(fixture.incomes, { payMonth: null }),
+    expenses: added(fixture.expenses, { payMonth: null }),
+    cashToKeep: { value: 1_800_000, source: 'default' },
+    contributions: [],
+    leftover: null,
+    loans: [],
+    properties: [],
     revision: 2,
     assumptions: { ...fixture.assumptions, investmentFee: { value: 0.0025, source: 'entered' } },
   })

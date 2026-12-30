@@ -1,3 +1,4 @@
+import { accountType } from '@/domain/accountTypes'
 import { ageAt, toMonthKey } from '@/domain/months'
 import { openingBalanceCents, type PlanDoc } from '@/domain/plan'
 import type { Projection } from '@/engines/projection/simulate'
@@ -21,13 +22,29 @@ export type VerdictView = {
 // A non-breaking space, so a line never ends between "age" and its number.
 export const age = (years: number | null) => `age\u00a0${years}`
 
-/** Whether every balance and amount is zero, which leaves nothing to show. */
+/** Whether every balance, value and amount is zero, which leaves nothing to show. */
 export function nothingEntered(plan: PlanDoc): boolean {
   const entries = [...plan.incomes, ...plan.expenses]
   return (
     plan.accounts.every((account) => openingBalanceCents(account) === 0) &&
+    plan.properties.every((property) => property.valueCents === 0) &&
+    plan.loans.every((loan) => loan.balanceCents === 0) &&
     entries.every((entry) => entry.amountCents === 0)
   )
+}
+
+/** Says what the plan holds that the figure left at the end does not count, or nothing when it counts everything. */
+function notInFigure(plan: PlanDoc): string {
+  const names: string[] = []
+  if (plan.properties.length) names.push('property')
+  if (plan.loans.length) names.push('debts')
+  if (plan.accounts.some((account) => !accountType(account.type).spendable)) names.push('529 savings')
+
+  const last = names.pop()
+  if (!last) return ''
+  const listed = names.length ? `${names.join(', ')} and ${last}` : last
+  const verb = listed === 'property' ? 'is' : 'are'
+  return ` ${listed[0]!.toUpperCase()}${listed.slice(1)} ${verb} not in this figure.`
 }
 
 export function verdictView(plan: PlanDoc, projection: Projection, mode: DollarMode): VerdictView {
@@ -40,7 +57,7 @@ export function verdictView(plan: PlanDoc, projection: Projection, mode: DollarM
     }
   }
 
-  const { firstShortfallMonth, shortfallAge, shortfallCents, finalNetWorthCents, endAge } = summarizeProjection(
+  const { firstShortfallMonth, shortfallAge, shortfallCents, leftAtEndCents, endAge } = summarizeProjection(
     projection,
     mode,
   )
@@ -50,42 +67,25 @@ export function verdictView(plan: PlanDoc, projection: Projection, mode: DollarM
     return {
       kind: 'shortfall',
       sentence: `Money runs short in ${when}, ${formatRoundedMoney(shortfallCents)} in total.`,
-      support: 'Spending that is not covered is recorded, never borrowed.',
+      support: projection.shortfalls.some(({ kind }) => kind === 'loan')
+        ? 'Spending and loan payments that are not covered are recorded, never borrowed.'
+        : 'Spending that is not covered is recorded, never borrowed.',
       compact: `Short from ${when} · Before tax`,
     }
   }
 
+  const drawsNothing =
+    plan.expenses.every((expense) => expense.amountCents === 0) &&
+    projection.months.every((month) => month.loanPaymentCents === 0)
+
   return {
     kind: 'lasts',
     sentence: `Your money lasts until ${age(endAge)}.`,
-    support: plan.expenses.every((expense) => expense.amountCents === 0)
+    support: drawsNothing
       ? 'No spending is entered, so nothing draws your money down.'
-      : `About ${formatRoundedMoney(finalNetWorthCents)} would be left at ${age(endAge)}.`,
+      : `About ${formatRoundedMoney(leftAtEndCents)} in cash and investments would be left at ${age(endAge)}.${notInFigure(plan)}`,
     compact: `Lasts until ${age(endAge)} · Before tax`,
   }
-}
-
-/** The note on income that is not spent: one sentence each. */
-export function leftOverView(plan: PlanDoc, projection: Projection, mode: DollarMode): string[] {
-  // The year is chosen from the amounts actually paid, so that both kinds of dollars name the same one.
-  // It needs at least half a dollar left over, which is the least that does not show as $0.
-  const index = rollUpYears(projection, 'future').findIndex(
-    (year) => year.monthCount === 12 && year.leftOverCents >= 50,
-  )
-  if (index === -1) return ['No income is left over in any full year.']
-
-  const { year, leftOverCents } = rollUpYears(projection, mode)[index]!
-  const cash = plan.accounts.filter((account) => account.type === 'cash')
-  // Income is paid into the first cash account.
-  const receiving = cash[0]!
-  const lines = [
-    `Income you do not spend stays in cash and is not invested: ${formatMoney(leftOverCents)} in ${year}, the first full year with money left over.`,
-  ]
-  if (cash.length > 1) lines.push(`Unspent income goes into ${receiving.name}.`)
-  if (plan.assumptions.cashReturn.source === 'default' && receiving.annualReturn === null) {
-    lines.push('Cash earns 0% unless you change it.')
-  }
-  return lines
 }
 
 export type TableRow = {
@@ -95,16 +95,25 @@ export type TableRow = {
   netWorth: string
   income: string
   spending: string
+  loanPayments: string
+  saved: string
+  match: string
   leftOver: string
   shortfall: string | null
   growth: string
   cash: string
   investments: string
+  retirement: string
+  property: string
+  owed: string
 }
+
+export type Column = Exclude<keyof TableRow, 'key' | 'label' | 'detail'>
 
 export type TableView = {
   heading: string
-  hasShortfall: boolean
+  /** A plan gets the columns for what it has. */
+  shows: Record<Column, boolean>
   captions: string[]
   years: (TableRow & { months: TableRow[] })[]
 }
@@ -119,11 +128,17 @@ function tableRow(amounts: Amounts, key: string, label: string, detail: string |
     netWorth: formatMoney(amounts.netWorthCents),
     income: formatMoney(amounts.incomeCents),
     spending: formatMoney(amounts.spendingCents),
+    loanPayments: formatMoney(amounts.loanPaymentCents),
+    saved: formatMoney(amounts.savedCents),
+    match: formatMoney(amounts.matchCents),
     leftOver: formatMoney(amounts.leftOverCents),
     shortfall: amounts.shortfallCents > 0 ? formatMoney(amounts.shortfallCents) : null,
     growth: formatMoney(amounts.growthAfterFeesCents),
     cash: formatMoney(amounts.cashCents),
-    investments: formatMoney(amounts.investmentCents),
+    investments: formatMoney(amounts.investmentCents - amounts.retirementCents),
+    retirement: formatMoney(amounts.retirementCents),
+    property: formatMoney(amounts.propertyCents),
+    owed: formatMoney(amounts.owedCents),
   }
 }
 
@@ -135,17 +150,44 @@ function yearLabel({ year, firstMonth, monthCount }: YearRow): string {
   return `${year} · ${span} (${monthCount === 1 ? '1 month' : `${monthCount} months`})`
 }
 
+function shownColumns(projection: Projection, years: YearRow[], mode: DollarMode): TableView['shows'] {
+  const groups = projection.accounts.map((account) => accountType(account.type).chartGroup)
+  const loans = projection.loans.length > 0
+  return {
+    netWorth: true,
+    income: true,
+    spending: true,
+    loanPayments: loans,
+    saved: years.some((year) => year.savedCents > 0),
+    match: years.some((year) => year.matchCents > 0),
+    leftOver: true,
+    shortfall: summarizeProjection(projection, mode).firstShortfallMonth !== null,
+    growth: true,
+    cash: true,
+    // Also with no account but cash, where a zero says that nothing is invested.
+    investments: groups.includes('investments') || groups.every((group) => group === 'cash'),
+    retirement: groups.includes('retirement'),
+    property: projection.properties.length > 0,
+    owed: loans,
+  }
+}
+
 export function tableView(projection: Projection, mode: DollarMode): TableView {
+  const years = rollUpYears(projection, mode)
+  const shows = shownColumns(projection, years, mode)
   const captions = ['Rounded to the nearest dollar, so a row can differ by $1.']
   if (mode === 'today') {
     captions.push("Rows don't add up exactly, because inflation lowers the value of balances. Future dollars add up.")
   }
+  captions.push('Left over refills cash to the amount you keep before it goes anywhere else.')
+  if (shows.match) captions.push('Employer money is not part of Left over.')
+  if (shows.property || shows.owed) captions.push('Changes in property value and loan interest have no column.')
 
   return {
     heading: `Year by year, before tax, in ${mode === 'today' ? "today's" : 'future'} dollars`,
-    hasShortfall: summarizeProjection(projection, mode).firstShortfallMonth !== null,
+    shows,
     captions,
-    years: rollUpYears(projection, mode).map((year) => ({
+    years: years.map((year) => ({
       ...tableRow(
         year,
         String(year.year),

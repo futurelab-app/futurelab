@@ -1,5 +1,12 @@
 import type { BrowserContext, Page } from '@playwright/test'
 
+/** The version of the database the app opens. */
+export const CURRENT_DATABASE = 20
+/** Far above it, so that it stays newer. */
+export const NEWER_DATABASE = 30
+/** A plan format the app does not know. */
+export const NEWER_FORMAT = 3
+
 /** A page on the app's own host that does not run the app, standing in for another tab. */
 export async function otherTab(context: BrowserContext) {
   await context.route('**/other-tab', (route) =>
@@ -10,27 +17,56 @@ export async function otherTab(context: BrowserContext) {
   return page
 }
 
-export async function writePlan(page: Page, record: object, version: number) {
+/**
+ * Writes records straight into a table. A database made here gets the tables that the app's version of that number has,
+ * and a newer one keeps every table, as newer versions never drop one.
+ */
+async function write(page: Page, table: 'plans' | 'versions', records: object[], version?: number) {
   await page.evaluate(
-    ([stored, nativeVersion]) =>
+    ([table, records, version, current]) =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('futurelab', nativeVersion)
+        const request = indexedDB.open('futurelab', version)
         request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains('plans')) {
-            request.result.createObjectStore('plans', { keyPath: 'id' })
+          const names = request.result.objectStoreNames
+          if (!names.contains('plans')) request.result.createObjectStore('plans', { keyPath: 'id' })
+          if (request.result.version >= current && !names.contains('versions')) {
+            request.result.createObjectStore('versions', { keyPath: 'seq', autoIncrement: true })
           }
         }
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
-          const transaction = request.result.transaction('plans', 'readwrite')
-          transaction.objectStore('plans').put(stored)
+          const transaction = request.result.transaction(table, 'readwrite')
+          for (const record of records) transaction.objectStore(table).put(record)
           transaction.oncomplete = () => {
             request.result.close()
             resolve()
           }
         }
       }),
-    [record, version] as const,
+    [table, records, version, CURRENT_DATABASE] as const,
+  )
+}
+
+export const writePlan = (page: Page, record: object, version: number) => write(page, 'plans', [record], version)
+
+/** Adds earlier versions to a database the app has already made. */
+export const writeVersions = (page: Page, versions: object[]) => write(page, 'versions', versions)
+
+/** Every earlier version, in the order they were stored. */
+export function storedVersions(page: Page): Promise<unknown[]> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const request = indexedDB.open('futurelab')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const all = request.result.transaction('versions').objectStore('versions').getAll()
+          all.onsuccess = () => {
+            request.result.close()
+            resolve(all.result)
+          }
+        }
+      }),
   )
 }
 
@@ -58,5 +94,22 @@ export async function deleteDatabase(page: Page) {
       new Promise<void>((resolve) => {
         indexedDB.deleteDatabase('futurelab').onsuccess = () => resolve()
       }),
+  )
+}
+
+/** Opens the database and keeps it open until the page closes, as a tab of another app version would. */
+export function holdDatabase(page: Page, version: number): Promise<void> {
+  return page.evaluate(
+    (wanted) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('futurelab', wanted)
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          // Kept, because WebKit can collect an unused connection and close it.
+          Object.assign(window, { heldDatabase: request.result })
+          resolve()
+        }
+      }),
+    version,
   )
 }

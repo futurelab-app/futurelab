@@ -14,8 +14,8 @@ test('shows the wordmark and a notice that cannot be dismissed', async ({ page }
   await expect(page.getByRole('heading', { level: 1, name: 'FutureLab' })).toBeVisible()
   const notice = page.getByText('Not ready for real data. Use made-up numbers.')
   await expect(notice).toBeVisible()
-  // Settings and the starter form's submit button are the only buttons, so nothing can dismiss the notice.
-  await expect(page.getByRole('button')).toHaveText(['Settings', 'Show my projection'])
+  // Settings and the starter form's two buttons are the only ones, so nothing can dismiss the notice.
+  await expect(page.getByRole('button')).toHaveText(['Settings', 'Show my projection', 'Restore a backup file'])
 })
 
 test('puts the security policy first in the head', async ({ page }) => {

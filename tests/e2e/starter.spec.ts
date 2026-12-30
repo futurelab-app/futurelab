@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { DATA_FACTS } from '../../src/shared/dataFacts'
 import { otherTab, storedRecords } from './database'
 import { expect, test } from './fixtures'
 import { answer, ANSWERS, RESULT, submit } from './starter'
@@ -50,6 +51,24 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Start with made-up numbers' })).toBeVisible()
+})
+
+test('says where the data lives before the first question, also on the narrowest screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const about = page.getByRole('region', { name: 'Your data stays on this device', exact: true })
+
+  await expect(about.getByRole('heading', { level: 3 })).toBeVisible()
+  await expect(about.getByRole('listitem')).toHaveText([...DATA_FACTS])
+
+  const first = (await box(page, 'Birth month').boundingBox())!
+  for (const fact of await about.getByRole('listitem').all()) {
+    await expect(fact).toBeVisible()
+    const { x, y, width, height } = (await fact.boundingBox())!
+    expect(y + height).toBeLessThanOrEqual(first.y)
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(320)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 })
 
 test('starts blank, and a blank submit stores nothing and names every missing answer', async ({ page }) => {
@@ -308,4 +327,31 @@ test('fits 320px when filled with very long entries and errors', async ({ page }
     expect(x).toBeGreaterThanOrEqual(0)
     expect(x + width).toBeLessThanOrEqual(320)
   }
+})
+
+const restore = (page: Page) => page.getByRole('button', { name: 'Restore a backup file', exact: true })
+
+test('offers a restore below the submit button, and keeps the entries when the file is refused', async ({ page }) => {
+  await answer(page, ANSWERS)
+  expect((await restore(page).boundingBox())!.y).toBeGreaterThan((await button(page).boundingBox())!.y)
+
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), restore(page).click()])
+  await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('made-up notes') })
+  await expect(page.getByRole('heading', { name: 'This is not a FutureLab backup', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Close restore' }).click()
+
+  await expect(restore(page)).toBeFocused()
+  await expect(field(page, 'Cash balance')).toHaveValue(ANSWERS.cash)
+  expect(await storedPlans(page)).toEqual([])
+})
+
+test('holds a restore back while the form in another tab is half filled', async ({ context, page }) => {
+  const second = await context.newPage()
+  await second.goto('./')
+  await second.getByLabel('Yearly spending').fill('9,000')
+
+  await restore(page).click()
+
+  await expect(page.getByText('Another FutureLab tab has unsaved changes. Save them there first.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Restore a backup' })).toHaveCount(0)
 })

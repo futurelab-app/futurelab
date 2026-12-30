@@ -18,14 +18,15 @@ function subscribe(notify: () => void) {
   return () => void listeners.delete(notify)
 }
 
-const current = (): ThemeChoice => window.futureLabTheme?.choice() ?? 'system'
+export const currentTheme = (): ThemeChoice => window.futureLabTheme?.choice() ?? 'system'
 
 function show(choice: ThemeChoice): void {
   window.futureLabTheme?.apply(choice)
   listeners.forEach((notify) => notify())
 }
 
-function choose(choice: ThemeChoice): void {
+/** Shows the choice and keeps it for the next visit. */
+export function setTheme(choice: ThemeChoice): void {
   show(choice)
   try {
     localStorage.setItem(KEY, choice)
@@ -40,5 +41,5 @@ export function resetTheme(): void {
 }
 
 export function useTheme(): [ThemeChoice, (choice: ThemeChoice) => void] {
-  return [useSyncExternalStore(subscribe, current), choose]
+  return [useSyncExternalStore(subscribe, currentTheme), setTheme]
 }

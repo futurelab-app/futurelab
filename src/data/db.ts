@@ -1,12 +1,18 @@
 import Dexie, { type Table } from 'dexie'
 import type { PlanDoc } from '@/domain/plan'
+import type { PlanVersion } from '@/domain/planVersion'
 
-const DATABASE_VERSION = 1
+const DATABASE_VERSION = 2
 
 // Later formats add versions here. Never edit a released one, and never drop a table or index:
 // on a database from a newer version, Dexie would add it back, which writes to newer data.
-export const db = new Dexie('futurelab') as Dexie & { plans: Table<PlanDoc, string> }
-db.version(DATABASE_VERSION).stores({ plans: 'id' })
+export const db = new Dexie('futurelab') as Dexie & {
+  plans: Table<PlanDoc, string>
+  /** Plans as they were before something replaced them, numbered in the order they were stored. */
+  versions: Table<PlanVersion & { seq: number }, number, PlanVersion>
+}
+db.version(1).stores({ plans: 'id' })
+db.version(DATABASE_VERSION).stores({ versions: '++seq' })
 
 /** Whether newer code has opened the database. The browser's version number is ten times Dexie's. */
 export const isNewerDatabase = () => Math.floor(db.backendDB().version / 10) > DATABASE_VERSION

@@ -5,6 +5,7 @@ import { answer, ANSWERS, RESULT, submit } from './starter'
 async function expectResult(page: Page, sentence: string) {
   await expect(page.getByText(sentence, { exact: true })).toBeVisible()
   await expect(page.getByText("Before tax · Today's dollars", { exact: true })).toBeVisible()
+  await expect(page.getByText('Taxes will make this look worse.', { exact: true })).toBeVisible()
 }
 
 test('six answers become a saved projection that survives a reload and a later date', async ({ page }) => {

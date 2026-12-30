@@ -8,7 +8,10 @@ import { openPlan } from './screens'
 async function expectTimes(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Timing check' })).toBeVisible()
   await expect(page.getByRole('cell', { name: /^\d+\.\d ms$/ })).toHaveCount(6)
-  await expect(page.getByRole('rowheader')).toHaveText([/^Typical/, /^Largest/])
+  await expect(page.getByRole('rowheader')).toHaveText([
+    'Typical: 3 accounts, 2 items, 2 savings, 1 loan, 1 property, 60 years',
+    'Largest: 20 accounts, 50 items, 10 savings, 10 loans, 10 properties, 104 years',
+  ])
   await expect(page.getByRole('status')).toHaveText(/^(Pass|Fail): /)
   await expect(page.getByText(/^Engine version \d+$/)).toBeVisible()
 }

@@ -12,7 +12,7 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/radio-group'
-import { otherUnitPhrase } from '../services/cashFlowView'
+import { monthName, otherUnitPhrase } from '../services/cashFlowView'
 import type { CashFlowTyped } from './cashFlowForm'
 
 const FREQUENCIES: { value: CashFlowTyped['frequency']; label: string }[] = [
@@ -46,8 +46,12 @@ function Amount({ plan }: { plan: PlanDoc }) {
   const { field, fieldState } = useController<CashFlowTyped, 'amount'>({ name: 'amount' })
   const frequency = useWatch<CashFlowTyped, 'frequency'>({ name: 'frequency' })
   const growth = useWatch<CashFlowTyped, 'growth'>({ name: 'growth' })
+  const payMonth = useWatch<CashFlowTyped, 'payMonth'>({ name: 'payMonth' })
   const parsed = parseMoney(field.value)
-  const other = parsed.ok && parsed.value > 0 ? otherUnitPhrase({ amountCents: parsed.value, frequency }) : null
+  const other =
+    parsed.ok && parsed.value > 0
+      ? otherUnitPhrase({ amountCents: parsed.value, frequency, payMonth: Number(payMonth) || null })
+      : null
   // An amount that follows a rate grows from the start of the plan. Any other grows from its own start.
   const fromItsStart = growth === 'custom' || growth === 'none'
 
@@ -77,32 +81,21 @@ function Amount({ plan }: { plan: PlanDoc }) {
   )
 }
 
-function Frequency() {
-  const { field, fieldState } = useController<CashFlowTyped, 'frequency'>({ name: 'frequency' })
-  const { trigger } = useFormContext<CashFlowTyped>()
-  const { isSubmitted } = useFormState()
+function PayMonth() {
+  const { field } = useController<CashFlowTyped, 'payMonth'>({ name: 'payMonth' })
 
   return (
     <FormField
-      id="item-frequency"
-      label="Frequency"
-      helper={field.value === 'yearly' ? 'Spread evenly across 12 months.' : undefined}
-      error={fieldState.error?.message}
+      id="item-pay-month"
+      label="When in the year"
+      helper="Pick a month for a bonus, property tax or yearly insurance."
     >
       {(ids) => (
-        <NativeSelect
-          className="w-full"
-          {...ids}
-          {...field}
-          onChange={(event) => {
-            field.onChange(event.target.value)
-            // Which dates are asked for, and checked, depends on this.
-            if (isSubmitted) void trigger('dates')
-          }}
-        >
-          {FREQUENCIES.map(({ value, label }) => (
-            <NativeSelectOption key={value} value={value}>
-              {label}
+        <NativeSelect className="w-full" {...ids} {...field}>
+          <NativeSelectOption value="">Spread evenly across 12 months</NativeSelectOption>
+          {Array.from({ length: 12 }, (_, index) => (
+            <NativeSelectOption key={index} value={index + 1}>
+              In {monthName(index + 1)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
@@ -111,12 +104,44 @@ function Frequency() {
   )
 }
 
+function Frequency() {
+  const { field, fieldState } = useController<CashFlowTyped, 'frequency'>({ name: 'frequency' })
+  const { trigger } = useFormContext<CashFlowTyped>()
+  const { isSubmitted } = useFormState()
+
+  return (
+    <>
+      <FormField id="item-frequency" label="Frequency" error={fieldState.error?.message}>
+        {(ids) => (
+          <NativeSelect
+            className="w-full"
+            {...ids}
+            {...field}
+            onChange={(event) => {
+              field.onChange(event.target.value)
+              // Which dates are asked for, and checked, depends on this.
+              if (isSubmitted) void trigger('dates')
+            }}
+          >
+            {FREQUENCIES.map(({ value, label }) => (
+              <NativeSelectOption key={value} value={value}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        )}
+      </FormField>
+      {field.value === 'yearly' && <PayMonth />}
+    </>
+  )
+}
+
 function Rate() {
   const { field, fieldState } = useController<CashFlowTyped, 'rate'>({ name: 'rate' })
 
   return (
     <FormField id="item-rate" label="Growth rate per year" error={fieldState.error?.message}>
-      {(ids) => <PercentInput {...field} {...ids} />}
+      {(ids) => <PercentInput {...field} {...ids} signed />}
     </FormField>
   )
 }

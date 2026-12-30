@@ -29,6 +29,7 @@ const flow = (change: Partial<CashFlow> = {}): CashFlow => ({
   growth: { kind: 'none' },
   start: now,
   end,
+  payMonth: null,
   ...change,
 })
 const once = (start: CashFlow['start']) => flow({ frequency: 'once', start })
@@ -66,6 +67,12 @@ describe('the amount phrase', () => {
     const item = flow({ frequency, amountCents })
 
     expect([amountPhrase(item), otherUnitPhrase(item)]).toEqual([phrase, other])
+  })
+
+  it('names the month a yearly amount is paid in, and gives no monthly figure for it', () => {
+    const item = flow({ frequency: 'yearly', amountCents: 600_000, payMonth: 3 })
+
+    expect([amountPhrase(item), otherUnitPhrase(item)]).toEqual(['$6,000 per year, paid in March', null])
   })
 })
 
@@ -111,6 +118,42 @@ describe('checking the dates', () => {
     expect(checkDates(june, flow({ start: atAge(66) }))).toBeNull()
   })
 
+  describe('of a stored item, whose dates have passed', () => {
+    const born = 'Choose January 2027 or later.'
+    const running = flow({ start: from('2025-01') })
+
+    it.each([
+      ['a start in a past month', running],
+      ['an end in a past month', flow({ start: from('2024-01'), end: from('2025-01') })],
+      ['ages the person has passed', flow({ start: atAge(60), end: atAge(65) })],
+      ['a one-time amount in a past month', once(from('2025-01'))],
+      ['a one-time amount at an age passed', once(atAge(60))],
+      ['an end that is no longer after the start', flow({ start: from('2030-06'), end: from('2030-01') })],
+    ])('accepts %s, left as it was', (_, stored) => {
+      expect(checkDates(retiringNow, stored, stored)).toBeNull()
+    })
+
+    it('checks a date that was changed', () => {
+      expect(checkDates(retiringNow, flow({ start: from('2025-02') }), running)).toEqual(problem('start', born))
+      expect(checkDates(retiringNow, flow({ start: atAge(60) }), running)).toEqual(
+        problem('start', 'Choose an age of 67 or older.'),
+      )
+      expect(checkDates(retiringNow, { ...running, end: from('2026-01') }, running)).toEqual(problem('end', born))
+    })
+
+    it('wants the order of start and end once either of them is changed', () => {
+      const ended = flow({ start: from('2024-01'), end: from('2025-01') })
+
+      expect(checkDates(retiringNow, { ...ended, start: from('2030-01') }, ended)).toEqual(order)
+      expect(checkDates(retiringNow, { ...running, end: from('2030-01') }, running)).toBeNull()
+    })
+
+    it('does not take a one-time date for the start of a repeating amount, or the other way round', () => {
+      expect(checkDates(retiringNow, running, once(from('2025-01')))).toEqual(problem('start', born))
+      expect(checkDates(retiringNow, once(from('2025-01')), running)).toEqual(problem('start', born))
+    })
+  })
+
   it.each([
     ['now until retirement, which is now', retiringNow, flow({ end: retirement })],
     ['now until a retirement already past', retiringAt(60), flow({ end: retirement })],
@@ -146,6 +189,25 @@ describe('the note on a row', () => {
     ['starts at retirement, already past', retiringAt(60), flow({ start: retirement }), null],
   ])('for something that %s', (_, saved, item, note) => {
     expect(rowNote(saved, item)).toBe(note)
+  })
+
+  // The plan starts in January 2027 and ends in January 2055, when this person is 95.
+  const paid = (payMonth: number, start: CashFlow['start'], until: CashFlow['end']) =>
+    flow({ frequency: 'yearly', payMonth, start, end: until })
+  const NO_MONTH = 'Never happens: its month is outside these dates.'
+
+  it.each([
+    ['runs from April to December and is paid in March', paid(3, from('2027-04'), from('2027-12')), NO_MONTH],
+    ['ends as its paid month begins', paid(3, from('2027-04'), from('2028-03')), NO_MONTH],
+    ['runs into the next March', paid(3, from('2027-04'), from('2028-04')), null],
+    ['starts in its paid month', paid(3, from('2027-03'), from('2027-04')), null],
+    ['is paid in a month that passed before the plan', paid(3, from('2026-01'), from('2027-12')), null],
+    ['had its paid month only before the plan', paid(3, from('2026-01'), from('2027-03')), NO_MONTH],
+    ['has its paid month only after the plan', paid(3, from('2054-04'), from('2060-01')), NO_MONTH],
+    ['is paid in December, the last month before its end', paid(12, from('2027-04'), from('2028-01')), null],
+    ['has no month of the plan at all', paid(3, from('2026-01'), from('2026-12')), OUTSIDE],
+  ])('for a yearly amount that %s', (_, item, note) => {
+    expect(rowNote(retiringNow, item)).toBe(note)
   })
 
   it('takes the retirement age of the plan it is given', () => {

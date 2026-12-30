@@ -1,12 +1,12 @@
 import { LineChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
+import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
 import { init, use as register, type EChartsType } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useEffect, useRef } from 'react'
 import type { ChartView } from '../services/chartView'
 import { CHART_TOKENS, chartOption, type ChartColors } from './chartOption'
 
-register([LineChart, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, CanvasRenderer])
+register([LineChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer])
 
 function draw(chart: EChartsType, view: ChartView) {
   // Read from the root, where the tokens are set: WebKit can give old values for an element in a hidden tab.

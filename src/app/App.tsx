@@ -2,6 +2,11 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { createHashRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { AppShell } from '@/app/AppShell'
+import { BackupReminder } from '@/app/backup/BackupReminder'
+import { RestoreButton } from '@/app/backup/RestoreButton'
+import { RestoreDialog } from '@/app/backup/RestoreDialog'
+import { OpenVersionsButton, RecoverDialog } from '@/app/backup/VersionsSection'
+import { NoticeLine } from '@/app/NoticeLine'
 import { StorageNotice } from '@/app/storage/StorageNotice'
 import { StorageScreen } from '@/app/storage/StorageScreen'
 import { APP_VERSION } from '@/app/update/update'
@@ -13,7 +18,14 @@ import { useHasDraft } from '@/shared/drafts'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Toaster } from '@/shared/ui/toast'
 
-const router = createHashRouter([{ path: '*', element: <FirelabPage /> }])
+// A feature cannot reach the app, so what the app offers on the starter form is handed to the page.
+const starterActions = (
+  <>
+    <RestoreButton fromStarter />
+    <OpenVersionsButton />
+  </>
+)
+const router = createHashRouter([{ path: '*', element: <FirelabPage starterActions={starterActions} /> }])
 
 const useStorageState = () => useSyncExternalStore(subscribeStorageState, getStorageState)
 
@@ -36,7 +48,20 @@ export function App() {
 
   return (
     <>
-      <AppShell above={showPage && notice && <StorageNotice status={notice} />}>
+      <AppShell
+        above={
+          showPage &&
+          (notice ? (
+            <StorageNotice status={notice} />
+          ) : (
+            // Only one of the two shows anything at a time, and the notice goes first.
+            <>
+              <NoticeLine />
+              <BackupReminder />
+            </>
+          ))
+        }
+      >
         {storage.status === 'opening' ? (
           <div aria-busy="true" className="mx-auto mt-16 flex max-w-120 flex-col gap-4">
             <Skeleton className="h-8" />
@@ -49,6 +74,12 @@ export function App() {
           <StorageScreen state={storage} />
         )}
       </AppShell>
+      {storage.status === 'ready' && (
+        <>
+          <RestoreDialog />
+          <RecoverDialog />
+        </>
+      )}
       {/* What stays at the bottom of the window is stacked here, so that a toast never covers the update bar. */}
       <div ref={coverBottom} className="pointer-events-none fixed inset-x-0 bottom-0 z-20">
         <Toaster />

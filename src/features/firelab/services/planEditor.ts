@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { readPlan, savePlan } from '@/data/planRepository'
+import { readPlan, replacePlan, savePlan, type Replacement, type ReplaceResult } from '@/data/planRepository'
 import { getStorageState, subscribeStorageState } from '@/data/storageState'
 import type { PlanDoc } from '@/domain/plan'
 
@@ -53,6 +53,41 @@ export function changePlan(
   conflicts: (latest: PlanDoc) => boolean = () => false,
 ): Promise<ChangeResult> {
   const result = queue.then(() => change(recipe, conflicts))
+  queue = result
+  return result
+}
+
+let generation = 0
+const replaced = new Set<() => void>()
+
+function subscribeReplaced(notify: () => void) {
+  replaced.add(notify)
+  return () => void replaced.delete(notify)
+}
+
+/** Goes up with every replacement made in this tab. What a screen holds from before belongs to the old plan. */
+export const planGeneration = (): number => generation
+
+export function usePlanGeneration(): number {
+  return useSyncExternalStore(subscribeReplaced, planGeneration)
+}
+
+async function replace(incoming: PlanDoc, options: Replacement): Promise<ReplaceResult> {
+  if (isReadOnly()) return { ok: false, reason: 'readOnly' }
+  const result = await replacePlan(incoming, options)
+  if (result.ok) {
+    // With nothing stored, revisions start over, and an old entry could pass another tab's save off as this tab's.
+    if (options.expected === null) written.clear()
+    written.add(saveKey(result.plan, result.plan.revision))
+    generation++
+    replaced.forEach((notify) => notify())
+  }
+  return result
+}
+
+/** The one way a screen replaces the whole plan. It waits its turn behind this tab's other changes. */
+export function replaceCurrentPlan(incoming: PlanDoc, options: Replacement): Promise<ReplaceResult> {
+  const result = queue.then(() => replace(incoming, options))
   queue = result
   return result
 }

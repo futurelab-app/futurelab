@@ -27,3 +27,15 @@ export function growCents(cents: number, annualRate: number, months: number): nu
   const rounded = (magnitude * 2n + denominator) / (denominator * 2n)
   return Number(numerator < 0n ? -rounded : rounded)
 }
+
+/** A share of an amount of zero or more, rounded half up. The share is read as whole millionths. */
+export function shareCents(cents: number, share: number): number {
+  const millionths = BigInt(Math.round(share * 1_000_000))
+  return Number((BigInt(cents) * millionths + MILLION / 2n) / MILLION)
+}
+
+/** A month of loan interest: the balance times a twelfth of the yearly rate, rounded half up. */
+export function interestCents(balanceCents: number, annualRate: number): number {
+  const millionths = BigInt(Math.round(annualRate * 1_000_000))
+  return Number((BigInt(balanceCents) * millionths + 6n * MILLION) / (12n * MILLION))
+}

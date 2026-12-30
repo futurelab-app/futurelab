@@ -47,7 +47,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
       <AlertDialogContent initialFocus={cancel} finalFocus={props.finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button ref={cancel} variant="outline" onClick={props.onCancel} disabled={busy} focusableWhenDisabled>

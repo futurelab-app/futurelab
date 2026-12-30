@@ -1,8 +1,9 @@
-import { AxeBuilder } from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import { storedRecords } from './database'
+import { fullFinances, openStored } from './finances'
 import { expect, test } from './fixtures'
-import { cutOff, openPlan, openStarter, SAVINGS, SCREENS, showSide } from './screens'
+import { checkScreen, cutOff, openPlan, openStarter, SAVINGS, SCREENS, showSide } from './screens'
+import { noShareSheet } from './sharing'
 import { answer } from './starter'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -115,9 +116,9 @@ test('the whole flow works with the keyboard alone, with focus always in view', 
   // An account.
   await keys.backTo(button(page, 'Add account'))
   await keys.press('Enter')
-  await expect(page.getByRole('radio', { name: 'Cash', exact: true })).toBeFocused()
-  await keys.press('ArrowRight')
-  await expect(page.getByRole('radio', { name: 'Investment', exact: true })).toBeChecked()
+  await expect(field(page, 'Type')).toBeFocused()
+  await keys.type('Brokerage')
+  await expect(field(page, 'Type')).toHaveValue('brokerage')
   await keys.tabTo(field(page, 'Name'))
   await keys.type('Bonds')
   await keys.tabTo(field(page, 'Balance'))
@@ -186,6 +187,79 @@ test('the whole flow works with the keyboard alone, with focus always in view', 
   await expect.poll(async () => await storedRecords(page)).toBe('[]')
 })
 
+test('a loan, a month broken down and the backup buttons are reached with the keyboard alone', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await noShareSheet(page)
+  // A running clock, so that the chart finishes drawing.
+  await page.clock.install({ time: new Date('2027-01-15T12:00:00') })
+  await openStored(page, context, fullFinances())
+  await expect(button(page, 'Settings')).toBeVisible()
+  const keys = keyboard(page, browserName)
+  const narrow = page.viewportSize()!.width < 1024
+
+  if (narrow) {
+    await keys.tabTo(tab(page, 'Results'))
+    await keys.press('ArrowLeft')
+    await expect(tab(page, 'Plan')).toHaveAttribute('aria-selected', 'true')
+  }
+  await keys.tabTo(button(page, 'Add loan'))
+  await keys.press('Enter')
+  await expect(field(page, 'Type')).toBeFocused()
+  await keys.type('Car')
+  await expect(field(page, 'Type')).toHaveValue('auto')
+  await keys.tabTo(field(page, 'Amount still owed'))
+  await keys.type('20000')
+  await keys.tabTo(field(page, 'Interest rate per year'))
+  await keys.type('6')
+  await keys.tabTo(field(page, 'Monthly payment'))
+  await keys.type('400')
+  // Spending does not include the payment.
+  await keys.tabTo(page.getByRole('radio', { name: 'Yes', exact: true }))
+  await keys.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: 'No', exact: true })).toBeChecked()
+  await keys.tabTo(button(page, 'Save loan'))
+  await keys.press('Enter')
+  await expect(button(page, 'Edit Car loan')).toBeVisible()
+  await expect(button(page, 'Add loan')).toBeFocused()
+  await keys.shown('after saving the loan')
+
+  // A month, the next one, and back to the table.
+  if (narrow) {
+    await keys.backTo(tab(page, 'Plan'))
+    await keys.press('ArrowRight')
+    await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'true')
+  }
+  await keys.tabTo(page.getByRole('button', { name: /^2027 / }))
+  await keys.press('Enter')
+  await keys.tabTo(button(page, 'Details for Feb 2027'))
+  await keys.press('Enter')
+  const title = page.locator('[data-slot="dialog-content"]').getByRole('heading', { level: 2 })
+  await expect(title).toHaveText('February 2027')
+  await expect(title).toBeFocused()
+  await keys.tabTo(button(page, 'Next month'))
+  await keys.press('Enter')
+  await expect(title).toHaveText('March 2027')
+  await keys.tabTo(button(page, 'Close breakdown'))
+  await keys.press('Enter')
+  await expect(button(page, 'Details for Mar 2027')).toBeFocused()
+  await keys.shown('after the breakdown')
+
+  // The backup buttons.
+  await keys.backTo(button(page, 'Settings'))
+  await keys.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await keys.tabTo(button(page, 'Save a full backup'))
+  const download = page.waitForEvent('download')
+  await keys.press('Enter')
+  await download
+  await expect(page.getByText(/^Backup file made: /)).toBeVisible()
+  await keys.tabTo(button(page, 'Save this plan only'))
+  await keys.tabTo(button(page, 'Restore a backup file'))
+})
+
 /** No tab stop is forced out of order, there is one top heading, and no heading level is skipped. */
 async function expectSoundStructure(page: Page) {
   const found = await page.evaluate(() => ({
@@ -202,23 +276,13 @@ async function expectSoundStructure(page: Page) {
   expect(found.levels.filter((level, index) => index > 0 && level > found.levels[index - 1]! + 1)).toEqual([])
 }
 
-async function expectNoViolations(page: Page) {
-  await page.evaluate(() => document.fonts.ready)
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze()
-  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual(
-    [],
-  )
-}
-
 for (const scheme of ['light', 'dark'] as const) {
   for (const screen of SCREENS) {
     test(`${screen.name} passes the automated scan in the ${scheme} theme`, async ({ page, context }) => {
       // Nothing is half way through a fade while it is measured.
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
       await screen.open(page, context)
-      await expectNoViolations(page)
+      await checkScreen(page)
       await expectSoundStructure(page)
     })
   }
@@ -315,6 +379,7 @@ for (const [kind, name] of [
       await region.getByRole('button', { name: `Add ${item}` }).click()
       await field(page, 'Name').fill(name)
       await field(page, item === 'account' ? 'Balance' : 'Amount').fill('100')
+      if (item === 'account') await field(page, 'Type').selectOption('savings')
       await button(page, `Save ${item}`).click()
 
       const row = region.getByRole('listitem').filter({ hasText: name })

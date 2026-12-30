@@ -248,6 +248,37 @@ describe('the start and end editor', () => {
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: from('2030-03'), end: { at: 'planEnd' } }))
   })
 
+  it('saves a stored start that has passed, and refuses another one', async () => {
+    const item = income({ start: from('2025-01'), end: { at: 'planEnd' } })
+    const { save, user } = open(item)
+    await submit(user)
+
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: from('2025-01'), end: item.end }))
+
+    save.mockClear()
+    await expand(user, 'From January 2025 until the end of the plan')
+    await pickMonth(user, 'Start', '2', '2025')
+    await submit(user)
+
+    expect(await screen.findByText('Choose January 2027 or later.')).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a one-time amount in the past', income({ frequency: 'once', start: from('2025-01') })],
+    [
+      'ages that have passed',
+      income({ start: { at: 'age', age: 60, memberId: me }, end: { at: 'age', age: 65, memberId: me } }),
+    ],
+    ['a year before any that could be typed', income({ start: from('1850-01'), end: { at: 'planEnd' } })],
+  ])('saves %s as it was stored', async (_, item) => {
+    const { save, user } = open(item)
+
+    await submit(user)
+
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ start: item.start, end: item.end }))
+  })
+
   it('cannot be changed while the form saves', async () => {
     const { user } = open(null, () => new Promise<void>(() => {}))
     await expand(user)

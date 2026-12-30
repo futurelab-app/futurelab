@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { storedRecords, writePlan } from './database'
+import { CURRENT_DATABASE, storedRecords, writePlan } from './database'
 import { expect, test as base } from './fixtures'
 import { createPlan, RESULT, savedPlan } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
@@ -96,7 +96,7 @@ async function release(page: Page, server: StaticServer, builds: Builds) {
  * That gives a saved plan and typed text at once, which no screen offers yet.
  */
 async function storePlan(page: Page) {
-  await writePlan(page, savedPlan(), 10)
+  await writePlan(page, savedPlan(), CURRENT_DATABASE)
   return storedRecords(page)
 }
 

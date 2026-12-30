@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { rollUpYears, type DollarMode } from '@/engines/projection/summary'
 import { chartView } from '@/features/firelab/services/chartView'
 import { tableView } from '@/features/firelab/services/resultsView'
-import { account, member, monthlyExpense, plan, project, rates, starter, yearlySalary } from './plans'
+import { account, loan, member, monthlyExpense, plan, project, property, rates, starter, yearlySalary } from './plans'
 
 const MODES: DollarMode[] = ['today', 'future']
 const VERDICT = 'The verdict.'
@@ -22,22 +22,68 @@ const saver = starter({
 const view = (input = short, mode: DollarMode = 'today') => chartView(input, project(input), mode, VERDICT)
 
 describe('what the chart draws', () => {
-  it('stacks investments under cash', () => {
+  it('stacks investments under cash, with net worth over them', () => {
     expect(view()?.series.map(({ type, name }) => [type, name])).toEqual([
-      ['investment', 'Investments'],
+      ['investments', 'Investments'],
       ['cash', 'Cash'],
+      ['netWorth', 'Net worth'],
     ])
   })
 
-  it.each(MODES)('adds up to the net worth of the table in every month, in %s dollars', (mode) => {
-    const months = rollUpYears(project(saver), mode).flatMap((year) => year.months)
-    const chart = view(saver, mode)!
+  // A 401(k), a brokerage account, a home and a loan beside the cash.
+  const everything = plan(24, {
+    accounts: [account('cash', 'cash', 1_000), account('work', '401k', 50_000), account('broker', 'brokerage', 20_000)],
+    properties: [property()],
+    loans: [loan({ balanceCents: 2_000_000, paymentCents: 0, annualRate: 0 })],
+    assumptions: rates({ investmentReturn: 0.05, inflation: 0.03 }),
+  })
 
-    expect(chart.monthLabels).toHaveLength(months.length)
-    for (const [index, row] of months.entries()) {
-      const stacked = chart.series.reduce((sum, series) => sum + series.values[index]!, 0)
-      expect(stacked).toBeCloseTo(row.netWorthCents / 100, 6)
+  it.each(MODES)('adds up to the net worth of the table in every month, in %s dollars', (mode) => {
+    for (const input of [saver, everything]) {
+      const months = rollUpYears(project(input), mode).flatMap((year) => year.months)
+      const chart = view(input, mode)!
+      const net = chart.series.at(-1)!
+
+      expect(chart.monthLabels).toHaveLength(months.length)
+      for (const [index, row] of months.entries()) {
+        const parts = chart.series.slice(0, -1).reduce((sum, series) => sum + series.values[index]!, 0)
+        expect(net.values[index]).toBe(row.netWorthCents / 100)
+        expect(parts).toBeCloseTo(row.netWorthCents / 100, 6)
+      }
     }
+  })
+
+  it('draws retirement accounts apart, property over cash and debts below zero', () => {
+    const chart = view(everything, 'future')!
+
+    expect(chart.series.map(({ name }) => name)).toEqual([
+      'Investments',
+      'Retirement accounts',
+      'Cash',
+      'Property',
+      'Debts',
+      'Net worth',
+    ])
+    const [investments, retirement, cash, home, debts] = chart.series.map((series) => series.values[0]!)
+    expect([cash, debts]).toEqual([1_000, -20_000])
+    expect(investments).toBeGreaterThan(20_000)
+    expect(investments).toBeLessThan(21_000)
+    expect(retirement).toBeGreaterThan(50_000)
+    expect(home).toBeGreaterThan(400_000)
+  })
+
+  it('keeps a series for something the plan has that is worth nothing, without a negative zero', () => {
+    const input = plan(2, {
+      accounts: [account('cash', 'cash', 1), account('work', '401k', 0)],
+      properties: [property({ valueCents: 0 })],
+      loans: [loan({ balanceCents: 0 })],
+    })
+    const chart = view(input, 'today')!
+
+    expect(chart.series.map((series) => series.type)).toEqual(['retirement', 'cash', 'property', 'debts', 'netWorth'])
+    expect(chart.series[3]!.values).toEqual([0, 0])
+    expect(Object.is(chart.series[3]!.values[0], 0)).toBe(true)
+    expect(chart.tooltip(0)!.rows.find((row) => row.label === 'Debts')!.value).toBe('$0')
   })
 
   it('makes one series of two accounts of one type', () => {
@@ -51,11 +97,15 @@ describe('what the chart draws', () => {
     expect(chart.series.map((series) => series.values)).toEqual([
       [3_000, 3_000],
       [100, 100],
+      [3_100, 3_100],
     ])
   })
 
-  it('has no series for a type of account that the plan does not have', () => {
-    expect(view(plan(2, { accounts: [account('cash', 'cash', 100)] }))?.series.map((s) => s.type)).toEqual(['cash'])
+  it('has only cash and net worth for a plan of cash alone', () => {
+    expect(view(plan(2, { accounts: [account('cash', 'cash', 100)] }))?.series.map((s) => s.name)).toEqual([
+      'Cash',
+      'Net worth',
+    ])
   })
 
   it('labels every month', () => {
@@ -106,8 +156,10 @@ describe('the words around the chart', () => {
     expect(view(short, mode)?.heading).toBe(heading)
   })
 
-  it('label it with the first and last year, the verdict and the table', () => {
-    expect(view()?.ariaLabel).toBe('Net worth by month, 2027 to 2054. The verdict. The table below lists the values.')
+  it('label it with the years, the verdict, where each series ends and the table', () => {
+    expect(view()?.ariaLabel).toBe(
+      'Net worth by month, 2027 to 2054. The verdict. In December 2054: Investments $0, Cash $0, Net worth $0. The table below lists the values.',
+    )
   })
 
   it.each(MODES)('give in a tooltip the same figures as the table, in %s dollars', (mode) => {
@@ -126,6 +178,19 @@ describe('the words around the chart', () => {
         expect(chart.tooltip(index)!.rows.map(({ label, value }) => [label, value])).toEqual(expected)
       }
     }
+  })
+
+  it('give a debt in a tooltip as a negative amount', () => {
+    const input = plan(2, {
+      accounts: [account('cash', 'cash', 1_000)],
+      loans: [loan({ balanceCents: 1_400_000, paymentCents: 0, annualRate: 0 })],
+    })
+
+    expect(view(input, 'future')!.tooltip(0)!.rows).toEqual([
+      { label: 'Cash', value: '$1,000' },
+      { label: 'Debts', value: '-$14,000' },
+      { label: 'Net worth', value: '-$13,000' },
+    ])
   })
 
   it('title a tooltip with the month and the age in it', () => {

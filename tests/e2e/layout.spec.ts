@@ -1,10 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
+import { fullFinances, openStored } from './finances'
 import { expect, test } from './fixtures'
+import { checkScreen } from './screens'
 import { answer, ANSWERS, createPlan, RESULT, submit } from './starter'
 
 const COMPACT = 'Short from December 2028 (age 68) · Before tax'
 const SKIP = 'Skip to results'
-const TOO_LARGE = 'These numbers grow too large to calculate. Check your inflation, growth rates, returns and amounts.'
+const TOO_LARGE =
+  'These numbers grow too large to calculate. Check your inflation, growth and interest rates, returns and amounts.'
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
 const compact = (page: Page) => page.getByRole('button', { name: COMPACT, exact: true })
@@ -217,6 +220,20 @@ for (const spending of ['100,000,000', '1,000,000,000,000']) {
     expect(await sideways(page)).toBeLessThanOrEqual(0)
   })
 }
+
+test('fits 320px with property and debts, which the verdict names as left out', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  const plan = fullFinances()
+  // Little enough to spend that the money lasts.
+  await openStored(page, context, { ...plan, expenses: [{ ...plan.expenses[0]!, amountCents: 1_000_000 }] })
+
+  await expect(page.getByText(/ Property and debts are not in this figure\.$/)).toBeVisible()
+  await page.getByRole('button', { name: /^2027 / }).click()
+
+  await checkScreen(page)
+})
 
 test('keeps the notice, the compact verdict and the tabs in view while the page scrolls', async ({ page }) => {
   await openPlan(page, 393, 700)

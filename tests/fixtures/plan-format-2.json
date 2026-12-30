@@ -1,0 +1,262 @@
+{
+  "schemaVersion": 2,
+  "id": "plan-whole",
+  "revision": 12,
+  "changedAt": "2027-01-15T12:00:00.000Z",
+  "startMonth": "2027-01",
+  "members": [
+    {
+      "id": "member-1",
+      "birthMonth": "1987-01",
+      "retirementAge": 60,
+      "endAge": {
+        "value": 95,
+        "source": "default"
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "id": "cash",
+      "ownerId": "member-1",
+      "type": "cash",
+      "name": "Cash",
+      "openingCents": 2000000,
+      "annualReturn": null,
+      "annualFee": null,
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "investments",
+      "ownerId": "member-1",
+      "type": "investment",
+      "name": "Investments",
+      "openingCents": 5000000,
+      "annualReturn": null,
+      "annualFee": null,
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "work",
+      "ownerId": "member-1",
+      "type": "401k",
+      "name": "Work plan",
+      "openingCents": 4000000,
+      "annualReturn": null,
+      "annualFee": null,
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "roth",
+      "ownerId": "member-1",
+      "type": "rothIra",
+      "name": "Roth IRA",
+      "openingCents": 1000000,
+      "annualReturn": null,
+      "annualFee": null,
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "school",
+      "ownerId": "member-1",
+      "type": "plan529",
+      "name": "School fund",
+      "openingCents": 500000,
+      "annualReturn": null,
+      "annualFee": null,
+      "balanceMonth": "2027-01"
+    }
+  ],
+  "incomes": [
+    {
+      "id": "salary",
+      "ownerId": "member-1",
+      "name": "Salary",
+      "kind": "salary",
+      "amountCents": 9000000,
+      "frequency": "yearly",
+      "growth": {
+        "kind": "planSalaryGrowth"
+      },
+      "start": {
+        "at": "planStart"
+      },
+      "end": {
+        "at": "retirement",
+        "memberId": "member-1"
+      },
+      "payMonth": null
+    },
+    {
+      "id": "bonus",
+      "ownerId": "member-1",
+      "name": "Bonus",
+      "kind": "other",
+      "amountCents": 500000,
+      "frequency": "yearly",
+      "growth": {
+        "kind": "inflation"
+      },
+      "start": {
+        "at": "planStart"
+      },
+      "end": {
+        "at": "retirement",
+        "memberId": "member-1"
+      },
+      "payMonth": 3
+    }
+  ],
+  "expenses": [
+    {
+      "id": "living",
+      "name": "Living expenses",
+      "category": "Other",
+      "amountCents": 1720000,
+      "frequency": "yearly",
+      "growth": {
+        "kind": "planExpenseGrowth"
+      },
+      "start": {
+        "at": "planStart"
+      },
+      "end": {
+        "at": "planEnd"
+      },
+      "payMonth": null
+    },
+    {
+      "id": "tax",
+      "name": "Property tax",
+      "category": "Housing",
+      "amountCents": 400000,
+      "frequency": "yearly",
+      "growth": {
+        "kind": "planExpenseGrowth"
+      },
+      "start": {
+        "at": "planStart"
+      },
+      "end": {
+        "at": "planEnd"
+      },
+      "payMonth": 12
+    }
+  ],
+  "cashToKeep": {
+    "value": 1500000,
+    "source": "entered"
+  },
+  "contributions": [
+    {
+      "id": "saving-work",
+      "accountId": "work",
+      "from": "paycheck",
+      "incomeId": "salary",
+      "amount": {
+        "kind": "percent",
+        "share": 0.1
+      },
+      "match": {
+        "rate": 0.5,
+        "upToShare": 0.06
+      }
+    },
+    {
+      "id": "saving-roth",
+      "accountId": "roth",
+      "from": "leftover",
+      "incomeId": "salary",
+      "amount": {
+        "kind": "amount",
+        "cents": 30000,
+        "frequency": "monthly",
+        "growth": {
+          "kind": "none"
+        }
+      },
+      "match": null
+    }
+  ],
+  "leftover": {
+    "to": "account",
+    "accountId": "investments"
+  },
+  "loans": [
+    {
+      "id": "mortgage",
+      "ownerId": "member-1",
+      "kind": "mortgage",
+      "name": "Mortgage",
+      "balanceCents": 30000000,
+      "annualRate": 0.065,
+      "paymentCents": 190000,
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "car-loan",
+      "ownerId": "member-1",
+      "kind": "auto",
+      "name": "Car loan",
+      "balanceCents": 2000000,
+      "annualRate": 0.06,
+      "paymentCents": 40000,
+      "balanceMonth": "2027-01"
+    }
+  ],
+  "properties": [
+    {
+      "id": "home",
+      "ownerId": "member-1",
+      "kind": "home",
+      "name": "Home",
+      "valueCents": 40000000,
+      "change": {
+        "kind": "inflation"
+      },
+      "balanceMonth": "2027-01"
+    },
+    {
+      "id": "car",
+      "ownerId": "member-1",
+      "kind": "vehicle",
+      "name": "Car",
+      "valueCents": 3000000,
+      "change": {
+        "kind": "custom",
+        "rate": -0.15
+      },
+      "balanceMonth": "2027-01"
+    }
+  ],
+  "assumptions": {
+    "investmentReturn": {
+      "value": 0.06,
+      "source": "default"
+    },
+    "cashReturn": {
+      "value": 0,
+      "source": "default"
+    },
+    "inflation": {
+      "value": 0.025,
+      "source": "default"
+    },
+    "salaryGrowth": {
+      "value": {
+        "follow": "inflation"
+      },
+      "source": "default"
+    },
+    "expenseGrowth": {
+      "value": {
+        "follow": "inflation"
+      },
+      "source": "default"
+    },
+    "investmentFee": {
+      "value": 0,
+      "source": "default"
+    }
+  }
+}

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { resetBackupRecord } from '@/app/backup/backupRecord'
 import { resetTheme } from '@/app/settings/theme'
 import { deleteAllData } from '@/data/deleteAll'
 import { resetDollarMode } from '@/features/firelab/viewStore'
 import { ConfirmDialog } from '@/shared/ConfirmDialog'
 import { ErrorNotice } from '@/shared/ErrorNotice'
+import { dismissNotice } from '@/shared/notices'
 import { Button } from '@/shared/ui/button'
 import { showToast } from '@/shared/ui/toast'
 
@@ -31,6 +33,8 @@ export function DeleteAllData({ onPending, onDeleted }: Props) {
     // Their stored choices are gone, so the screen goes back to the defaults too.
     resetTheme()
     resetDollarMode()
+    resetBackupRecord()
+    dismissNotice()
     showToast('deleted', 'All FutureLab data was deleted.')
     onDeleted?.()
   }
@@ -54,7 +58,7 @@ export function DeleteAllData({ onPending, onDeleted }: Props) {
       <ConfirmDialog
         open={step === 'asking' || step === 'deleting'}
         title="Delete all FutureLab data?"
-        body="This removes your plan and settings from this browser. There is no backup yet, so it can't be undone. Other sites are not affected."
+        body="This removes your plan, earlier versions and settings from this browser. Backup files you saved stay where you put them. Without one, this can't be undone. Other sites are not affected."
         confirmLabel="Delete all data"
         busyLabel="Deleting…"
         cancelLabel="Keep my data"

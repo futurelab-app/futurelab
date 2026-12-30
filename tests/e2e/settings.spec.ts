@@ -3,6 +3,7 @@ import { appendFileSync, cpSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { otherTab, storedRecords } from './database'
 import { expect, test } from './fixtures'
+import { DATA_FACTS } from '../../src/shared/dataFacts'
 import { answer, ANSWERS, createPlan } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
 
@@ -19,7 +20,6 @@ const LIGHT = 'rgb(250, 249, 251)'
 const DARK = 'rgb(20, 18, 24)'
 const KEPT = "Your browser agreed to keep FutureLab's data."
 const NOT_PROMISED = 'Your browser may delete this data if space runs low or the app goes unused.'
-const SYNC = "Your data stays on this device. It doesn't sync to your other devices."
 const IPHONE_STEPS =
   'In Safari on iPhone: Share, then Add to Home Screen. The installed app keeps its own data, separate from the browser tab.'
 const MENU_STEPS = "Use your browser's menu to install."
@@ -180,7 +180,10 @@ for (const { answer, kept, line, other } of [
 
     await expect(sentence(page, line)).toBeVisible()
     await expect(sentence(page, other)).toHaveCount(0)
-    await expect(sentence(page, SYNC)).toBeVisible()
+    await expect(section(page, 'Storage').getByRole('heading', { level: 4 })).toHaveText(
+      'Your data stays on this device',
+    )
+    await expect(section(page, 'Storage').getByRole('listitem')).toHaveText([...DATA_FACTS])
     await expect(section(page, 'Storage')).not.toContainText(/permanent|safe|backed up/i)
   })
 }
@@ -237,6 +240,8 @@ test('shows the sections in order, with the app version', async ({ page }) => {
   await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText([
     'Theme',
     'Install',
+    'Backup',
+    'Earlier versions',
     'Storage',
     'App version',
     'Delete data',
@@ -393,6 +398,23 @@ test.describe('with a new version waiting', () => {
     await expect(page.getByLabel('Yearly spending')).toHaveValue('9,000')
   })
 
+  served('a backup from a newer version offers the update that is ready', async ({ page, postpone }) => {
+    await postpone()
+    await page.evaluate(() => (window.sameDocument = true))
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      button(page, 'Restore a backup file').click(),
+    ])
+    const newer = JSON.stringify({ format: 'futurelab-backup', formatVersion: 2 })
+    await chooser.setFiles({ name: 'newer.json', mimeType: 'application/json', buffer: Buffer.from(newer) })
+
+    await page.getByRole('dialog', { name: 'Restore a backup' }).getByRole('button', { name: 'Update now' }).click()
+
+    await expect.poll(() => page.evaluate(() => window.sameDocument ?? false).catch(() => true)).toBe(false)
+    await expect(page.getByRole('heading', { level: 1, name: 'FutureLab' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'App update' })).toHaveCount(0)
+  })
+
   served('a toast stays above the update bar', async ({ page, publish }) => {
     const bar = await publish()
     await createPlan(page)
@@ -437,7 +459,7 @@ test.describe('deleting everything', () => {
     await button(page, 'Close').click()
     await createPlan(page)
     await button(page, 'Future dollars').click()
-    expect((await ownKeys(page)).sort()).toEqual(['futurelab.dollarMode', 'futurelab.theme'])
+    expect((await ownKeys(page)).sort()).toEqual(['futurelab.backupClock', 'futurelab.dollarMode', 'futurelab.theme'])
 
     await deleteFromSettings(page)
 

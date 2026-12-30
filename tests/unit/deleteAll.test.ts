@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { KeyStore } from '@/data/deleteAll'
+import { CURRENT_DATABASE, rawVersions, tables } from './database'
+import { NEWER_DATABASE } from './newer'
 import { starter } from './plans'
 import { closeAndDeleteAll, connect, databaseNames, done, nativeVersion, tab } from './tabs'
 
 const plan = starter({ cashCents: 2_400_000, yearlySpendingCents: 1_200_000 })
+
+/** A stored plan also says when it was written. */
+const written = (input: typeof plan) => ({ ...input, changedAt: expect.any(String) })
 
 /** A tab that has opened storage, saved a plan and shown it. */
 async function tabWithPlan() {
@@ -42,14 +47,24 @@ describe('delete all', () => {
     const app = await tabWithPlan()
     // A version this app never writes, so that finding it gone proves removal and not only emptying.
     app.db.close()
-    ;(await hold('futurelab', 20)).close()
+    ;(await hold('futurelab', NEWER_DATABASE)).close()
     const keys = keyStore('futurelab.theme', 'futurelab.other', 'futurelab.third')
 
     expect(await app.deleteAllData(() => {}, keys)).toEqual({ ok: true })
 
     expect(keys.names()).toEqual([])
-    expect(await nativeVersion()).toBe(10)
+    expect(await nativeVersion()).toBe(CURRENT_DATABASE)
     expect(await app.readPlan()).toBeNull()
+  })
+
+  test('removes the earlier versions too', async () => {
+    const app = await tabWithPlan()
+    await rawVersions([{ savedAt: '2026-01-01T00:00:00.000Z', reason: 'restore', plan }])
+    expect((await tables()).versions).toHaveLength(1)
+
+    expect(await app.deleteAllData(() => {}, keyStore())).toEqual({ ok: true })
+
+    expect(await tables()).toEqual({ plans: [], versions: [] })
   })
 
   test('leaves look-alike databases and keys alone', async () => {
@@ -103,7 +118,7 @@ describe('delete all', () => {
 
     expect(keys.names()).toEqual(['futurelab.theme'])
     expect(app.getStorageState()).toEqual({ status: 'ready', readOnly: false })
-    expect(await app.readPlanForScreen()).toEqual(plan)
+    expect(await app.readPlanForScreen()).toEqual(written(plan))
   })
 
   test('waits for another connection, deleting the plan before the settings', async () => {
@@ -142,7 +157,7 @@ describe('delete all', () => {
     const deletion = app.deleteAllData(waiting, keyStore())
     await vi.waitFor(() => expect(waiting).toHaveBeenCalled())
     // A screen that reads while the deletion waits keeps what it has.
-    expect(await app.readPlanForScreen()).toEqual(plan)
+    expect(await app.readPlanForScreen()).toEqual(written(plan))
     expect(seen).toEqual([])
     other.close()
     await deletion
@@ -190,7 +205,7 @@ describe('delete all', () => {
 
   test('a failed deletion leaves an upgraded tab closed', async () => {
     const app = await tabWithPlan()
-    ;(await hold('futurelab', 20)).close()
+    ;(await hold('futurelab', NEWER_DATABASE)).close()
     const opens = vi.spyOn(indexedDB, 'open')
     vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
       throw new DOMException('Refused.', 'UnknownError')
@@ -204,7 +219,7 @@ describe('delete all', () => {
 
   test('a tab that another tab upgraded starts again after its own deletion', async () => {
     const app = await tabWithPlan()
-    const newer = await hold('futurelab', 20)
+    const newer = await hold('futurelab', NEWER_DATABASE)
     expect(app.getStorageState()).toEqual({ status: 'updatedElsewhere' })
     newer.close()
 

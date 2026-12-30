@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { otherTab, storedRecords, writePlan } from './database'
+import { CURRENT_DATABASE, NEWER_FORMAT, otherTab, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
 import { answer, submit, type Answers } from './starter'
 
@@ -14,14 +14,15 @@ const SAVINGS: Answers = {
   spending: '24,000',
 }
 
-const RECEIVES = 'Receives unspent income'
+const RECEIVES = 'Receives your income'
 const DISCARD = 'Discard your changes?'
 const ELSEWHERE = 'This plan changed in another tab. Your entry is still here.'
 const DELETED = 'This item was deleted in another tab.'
 const NOT_SAVED = 'Not saved. Free up device storage, then save again.'
 const RATE_RANGE = 'Enter a percentage from -50 to 50.'
 const NEEDS_CASH = 'Your plan needs one cash account to hold unspent income.'
-const NO_INVESTMENTS = 'No investment accounts. Unspent income stays in cash either way.'
+const CASH_ONLY = 'Your plan needs one cash account to receive your income.'
+const NO_INVESTMENTS = 'No investment or retirement accounts yet.'
 const UNDONE = "The projection updates right away. This can't be undone."
 
 type StoredAccount = {
@@ -32,7 +33,12 @@ type StoredAccount = {
   annualReturn: number | null
   annualFee: number | null
 }
-type StoredPlan = { revision: number; accounts: StoredAccount[]; assumptions: Record<string, { value: unknown }> }
+type StoredPlan = {
+  revision: number
+  accounts: StoredAccount[]
+  contributions: unknown[]
+  assumptions: Record<string, { value: unknown }>
+}
 
 const storedPlan = async (page: Page) => (JSON.parse(await storedRecords(page)) as StoredPlan[])[0]!
 const storedAccount = async (page: Page, name: string) =>
@@ -46,14 +52,15 @@ const planShown = (page: Page) =>
 async function showSide(page: Page, name: 'Plan' | 'Results') {
   await planShown(page)
   const tab = page.getByRole('tab', { name, exact: true })
-  if (await tab.count()) await tab.click()
+  // Asked of the window, because after a resize the tabs take a moment to appear.
+  if (page.viewportSize()!.width < 1024) await tab.click()
 }
 
 /** The verdict of the starting plan's shape: the money lasts, with this much left. */
 async function expectLeft(page: Page, amount: string) {
   await showSide(page, 'Results')
   await expect(sentence(page, 'Your money lasts until age 95.')).toBeVisible()
-  await expect(sentence(page, `About ${amount} would be left at age 95.`)).toBeVisible()
+  await expect(sentence(page, `About ${amount} in cash and investments would be left at age 95.`)).toBeVisible()
 }
 
 async function open(page: Page) {
@@ -86,7 +93,8 @@ const editButton = (page: Page, name: string) =>
 const addButton = (page: Page) => section(page).getByRole('button', { name: 'Add account' })
 const form = (page: Page) => section(page).locator('form')
 const field = (page: Page, label: string) => form(page).getByLabel(label, { exact: true })
-const type = (page: Page, name: 'Cash' | 'Investment') => form(page).getByRole('radio', { name, exact: true })
+const typeSelect = (page: Page) => field(page, 'Type')
+const option = (page: Page, name: string) => typeSelect(page).getByRole('option', { name, exact: true })
 const formButton = (page: Page, name: string) => form(page).getByRole('button', { name, exact: true })
 const dialog = (page: Page, title = DISCARD) => page.getByRole('alertdialog', { name: title })
 
@@ -95,8 +103,15 @@ async function save(page: Page) {
   await expect(form(page)).toHaveCount(0)
 }
 
+/** The two rates are in a section that starts closed, unless the account has one of its own. */
+async function showRates(page: Page) {
+  const trigger = formButton(page, 'Return and fees')
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
+}
+
 async function change(page: Page, name: string, values: Record<string, string>) {
   await editButton(page, name).click()
+  if (Object.keys(values).some((label) => label.startsWith('Yearly'))) await showRates(page)
   for (const [label, value] of Object.entries(values)) await field(page, label).fill(value)
 }
 
@@ -111,9 +126,9 @@ const failWrites = (page: Page) =>
 
 const restoreWrites = (page: Page) => page.evaluate(() => (window as unknown as { restore(): void }).restore())
 
-async function add(page: Page, name: string, balance: string, kind: 'Cash' | 'Investment' = 'Cash') {
+async function add(page: Page, name: string, balance: string, kind: 'cash' | 'brokerage' = 'cash') {
   await addButton(page).click()
-  await type(page, kind).click()
+  await typeSelect(page).selectOption(kind)
   await field(page, 'Name').fill(name)
   await field(page, 'Balance').fill(balance)
   await save(page)
@@ -137,13 +152,15 @@ test('adds an account, which reaches the projection only on Save', async ({ page
   const before = await storedRecords(page)
 
   await addButton(page).click()
-  await expect(type(page, 'Cash')).toBeChecked()
-  await expect(type(page, 'Cash')).toBeFocused()
+  await expect(typeSelect(page)).toHaveValue('')
+  await expect(typeSelect(page)).toBeFocused()
   await expect(field(page, 'Name')).toHaveValue('')
   await expect(field(page, 'Balance')).toHaveValue('')
-  await type(page, 'Investment').click()
+  await typeSelect(page).selectOption('brokerage')
+  await expect(field(page, 'Name')).toHaveValue('Brokerage account')
   await field(page, 'Name').fill('Bonds')
   await field(page, 'Balance').fill('50000')
+  await showRates(page)
   await field(page, 'Yearly return').fill('4')
   await field(page, 'Yearly fee').fill('0.5')
   await expect(field(page, 'Balance')).toHaveValue('50,000')
@@ -155,7 +172,7 @@ test('adds an account, which reaches the projection only on Save', async ({ page
   await save(page)
   await expect(addButton(page)).toBeFocused()
   await expect(row(page, 'Bonds')).toContainText('$50,000')
-  await expect(row(page, 'Bonds')).toContainText('Investment')
+  await expect(row(page, 'Bonds')).toContainText('Brokerage account')
   await expect(row(page, 'Bonds')).toContainText('Return 4%')
   await expect(row(page, 'Bonds')).toContainText('Fee 0.5%')
   await expect(rows(page)).toHaveText([/Cash/, /Investments/, /Bonds/])
@@ -169,9 +186,11 @@ test('gives an account its own return or fee, and follows the plan when left bla
   await openPlan(page)
 
   await editButton(page, 'Investments').click()
-  await expect(type(page, 'Investment')).toBeChecked()
+  await expect(typeSelect(page)).toHaveValue('investment')
   await expect(field(page, 'Name')).toHaveValue('Investments')
   await expect(field(page, 'Balance')).toHaveValue('500,000')
+  await expect(field(page, 'Yearly return')).toHaveCount(0)
+  await showRates(page)
   await expect(field(page, 'Yearly return')).toHaveValue('')
   await expect(field(page, 'Yearly return')).toHaveAccessibleDescription('Leave blank to use 6% (default).')
   await expect(field(page, 'Yearly fee')).toHaveAccessibleDescription('Leave blank to use 0% (default).')
@@ -189,6 +208,25 @@ test('gives an account its own return or fee, and follows the plan when left bla
   await page.reload()
   await expectLeft(page, '$190,000')
   expect(await storedAccount(page, 'Investments')).toMatchObject({ annualReturn: null, annualFee: 0.01 })
+})
+
+test('asks for a keyboard with a minus sign where a rate can be below zero', async ({ page }) => {
+  await openPlan(page)
+  await showSide(page, 'Plan')
+  for (const name of [
+    'Investment return per year',
+    'Inflation per year',
+    'Salary growth per year',
+    'Expense growth per year',
+  ]) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveAttribute('inputmode', 'text')
+  }
+  await expect(page.getByLabel('Investment fees per year', { exact: true })).toHaveAttribute('inputmode', 'decimal')
+
+  await editButton(page, 'Investments').click()
+  await showRates(page)
+  await expect(field(page, 'Yearly return')).toHaveAttribute('inputmode', 'text')
+  await expect(field(page, 'Yearly fee')).toHaveAttribute('inputmode', 'decimal')
 })
 
 test("keeps an account's own rate when the plan's rate changes to differ from it", async ({ page }) => {
@@ -218,8 +256,10 @@ test('shows cash at 0%, a zero balance as $0, and which account takes unspent in
   await openPlan(page)
 
   await addButton(page).click()
+  await showRates(page)
   await expect(field(page, 'Yearly return')).toHaveAccessibleDescription('Leave blank to use 0% (default).')
   await expect(field(page, 'Yearly fee')).toHaveAccessibleDescription('Leave blank to use 0% (default).')
+  await typeSelect(page).selectOption('savings')
   await field(page, 'Name').fill('Envelope')
   await field(page, 'Balance').fill('0')
   await save(page)
@@ -234,6 +274,8 @@ test('reports wrong entries on Save, and focuses the first', async ({ page }) =>
   const before = await storedRecords(page)
 
   await addButton(page).click()
+  await typeSelect(page).selectOption('cash')
+  await field(page, 'Name').fill('')
   await formButton(page, 'Save account').click()
 
   await expect(field(page, 'Name')).toBeFocused()
@@ -246,6 +288,7 @@ test('reports wrong entries on Save, and focuses the first', async ({ page }) =>
   await field(page, 'Balance').fill('abc')
   await expect(sentence(page, 'Enter an amount such as 5,000.')).toBeVisible()
   await field(page, 'Balance').fill('100')
+  await showRates(page)
   await field(page, 'Yearly return').fill('51')
   await field(page, 'Yearly fee').fill('11')
   await formButton(page, 'Save account').click()
@@ -259,6 +302,15 @@ test('reports wrong entries on Save, and focuses the first', async ({ page }) =>
 test('asks before dropping typed changes, on Cancel and on Escape', async ({ page }) => {
   await openPlan(page)
   const before = await storedRecords(page)
+
+  // A new account that was given no type is named nothing, and is not a change.
+  await addButton(page).click()
+  await typeSelect(page).selectOption('brokerage')
+  await typeSelect(page).selectOption('')
+  await expect(field(page, 'Name')).toHaveValue('')
+  await formButton(page, 'Cancel').click()
+  await expect(form(page)).toHaveCount(0)
+  await expect(dialog(page)).toHaveCount(0)
 
   await editButton(page, 'Cash').click()
   await formButton(page, 'Cancel').click()
@@ -313,7 +365,7 @@ test('keeps one form open, and asks before switching from a changed one', async 
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click()
   await expect(form(page)).toHaveCount(1)
   await expect(field(page, 'Name')).toHaveValue('Cash')
-  await expect(type(page, 'Cash')).toBeFocused()
+  await expect(typeSelect(page)).toBeFocused()
   await expect(editButton(page, 'Investments')).toBeVisible()
 })
 
@@ -375,7 +427,7 @@ test('says when the account was deleted in another tab', async ({ context, page 
   const removeInvestments = async () => {
     const plan = await storedPlan(other)
     const accounts = plan.accounts.filter((account) => account.name !== 'Investments')
-    await writePlan(other, { ...plan, revision: plan.revision + 1, accounts }, 10)
+    await writePlan(other, { ...plan, revision: plan.revision + 1, accounts }, CURRENT_DATABASE)
   }
 
   await page.bringToFront()
@@ -400,6 +452,7 @@ test('says when the account was deleted in another tab', async ({ context, page 
 test('does not see a value saved while the form is open as a conflict', async ({ page }) => {
   await openPlan(page)
   await addButton(page).click()
+  await typeSelect(page).selectOption('brokerage')
   await field(page, 'Name').fill('Bonds')
   await field(page, 'Balance').fill('50,000')
 
@@ -441,7 +494,7 @@ test('offers no adding or editing in a plan from a newer version', async ({ cont
   await openPlan(page)
   const plan = await storedPlan(page)
   const other = await otherTab(context)
-  await writePlan(other, { ...plan, schemaVersion: 2 }, 10)
+  await writePlan(other, { ...plan, schemaVersion: NEWER_FORMAT }, CURRENT_DATABASE)
 
   await page.reload()
   await showSide(page, 'Plan')
@@ -453,7 +506,7 @@ test('offers no adding or editing in a plan from a newer version', async ({ cont
 
 test('deletes an account once confirmed, and updates the projection', async ({ page }) => {
   await openPlan(page)
-  await add(page, 'Bonds', '50,000', 'Investment')
+  await add(page, 'Bonds', '50,000', 'brokerage')
   await change(page, 'Bonds', { 'Yearly return': '4', 'Yearly fee': '0.5' })
   await save(page)
   await expectLeft(page, '$457,000')
@@ -477,6 +530,27 @@ test('deletes an account once confirmed, and updates the projection', async ({ p
   await askToDelete(page, 'Investments')
   await confirmDelete(page, 'Investments')
   await expect(sentence(page, NO_INVESTMENTS)).toBeVisible()
+})
+
+test('says before deleting an account that what is added to it stops', async ({ page }) => {
+  const stops = 'What you add to it stops.'
+  await openPlan(page)
+  await addButton(page).click()
+  await typeSelect(page).selectOption('brokerage')
+  await field(page, 'Balance').fill('1,000')
+  await form(page).getByRole('radio', { name: 'A set amount', exact: true }).click()
+  await field(page, 'Amount').fill('100')
+  await save(page)
+
+  await askToDelete(page, 'Brokerage account')
+  const asked = dialog(page, 'Delete Brokerage account?')
+  await expect(asked).toContainText(`${UNDONE} ${stops}`)
+  await confirmDelete(page, 'Brokerage account')
+  expect((await storedPlan(page)).contributions).toEqual([])
+
+  await askToDelete(page, 'Investments')
+  await expect(dialog(page, 'Delete Investments?')).toContainText(UNDONE)
+  await expect(dialog(page, 'Delete Investments?')).not.toContainText(stops)
 })
 
 test('keeps the account when the deletion is not confirmed', async ({ page }) => {
@@ -521,9 +595,9 @@ test('keeps one cash account, and moves the unspent income badge to the next', a
   await expect(formButton(page, 'Delete account')).toBeDisabled()
   await expect(formButton(page, 'Delete account')).toHaveAccessibleDescription(NEEDS_CASH)
   await expect(sentence(page, NEEDS_CASH)).toBeVisible()
-  await expect(type(page, 'Investment')).toBeDisabled()
-  await type(page, 'Investment').click({ force: true })
-  await expect(type(page, 'Cash')).toBeChecked()
+  await expect(option(page, 'Brokerage account')).toBeDisabled()
+  await expect(option(page, 'Savings account')).toBeEnabled()
+  await expect(typeSelect(page)).toHaveValue('cash')
   await formButton(page, 'Cancel').click()
 
   await add(page, 'Envelope', '10')
@@ -534,7 +608,7 @@ test('keeps one cash account, and moves the unspent income badge to the next', a
 
   await editButton(page, 'Envelope').click()
   await expect(formButton(page, 'Delete account')).toBeDisabled()
-  await expect(type(page, 'Investment')).toBeDisabled()
+  await expect(option(page, 'Brokerage account')).toBeDisabled()
 })
 
 test('keeps one cash account when another tab deletes the other one', async ({ context, page }) => {
@@ -544,7 +618,7 @@ test('keeps one cash account when another tab deletes the other one', async ({ c
 
   await page.bringToFront()
   await editButton(page, 'Cash').click()
-  await type(page, 'Investment').click()
+  await typeSelect(page).selectOption('brokerage')
   await other.bringToFront()
   await askToDelete(other, 'Envelope')
   await confirmDelete(other, 'Envelope')
@@ -553,11 +627,12 @@ test('keeps one cash account when another tab deletes the other one', async ({ c
   await expect(formButton(page, 'Delete account')).toBeDisabled()
   await formButton(page, 'Save account').click()
 
-  await expect(sentence(page, NEEDS_CASH)).toHaveCount(2)
-  await expect(type(page, 'Investment')).toBeChecked()
+  await expect(sentence(page, NEEDS_CASH)).toHaveCount(1)
+  await expect(sentence(page, CASH_ONLY)).toHaveCount(1)
+  await expect(typeSelect(page)).toHaveValue('brokerage')
   expect((await storedAccount(page, 'Cash'))!.type).toBe('cash')
 
-  await type(page, 'Cash').click()
+  await typeSelect(page).selectOption('cash')
   await formButton(page, 'Save account').click()
   await formButton(page, 'Save over the latest version').click()
   await expect(form(page)).toHaveCount(0)
@@ -587,7 +662,7 @@ test('scrolls a list of 30 accounts, and stays usable after a delete at the end'
   const plan = await storedPlan(page)
   const cash = plan.accounts[0]!
   const more = Array.from({ length: 28 }, (_, index) => ({ ...cash, id: `more-${index}`, name: `Jar ${index + 1}` }))
-  await writePlan(page, { ...plan, accounts: [...plan.accounts, ...more] }, 10)
+  await writePlan(page, { ...plan, accounts: [...plan.accounts, ...more] }, CURRENT_DATABASE)
   await page.reload()
   await showSide(page, 'Plan')
   await expect(rows(page)).toHaveCount(30)
@@ -614,8 +689,8 @@ test('scrolls a list of 30 accounts, and stays usable after a delete at the end'
       return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
     })
   await editButton(page, 'Jar 1').click()
-  await expect(type(page, 'Cash')).toBeFocused()
-  await expect.poll(() => uncovered(type(page, 'Cash'))).toBe(true)
+  await expect(typeSelect(page)).toBeFocused()
+  await expect.poll(() => uncovered(typeSelect(page))).toBe(true)
 
   // Scrolled well past the row, which closing the form brings back.
   await addButton(page).scrollIntoViewIfNeeded()
@@ -639,9 +714,9 @@ test('adds and deletes an account by keyboard alone', async ({ browserName, page
   await openPlan(page)
   await addButton(page).focus()
   await page.keyboard.press('Enter')
-  await expect(type(page, 'Cash')).toBeFocused()
-  await page.keyboard.press('ArrowRight')
-  await expect(type(page, 'Investment')).toBeChecked()
+  await expect(typeSelect(page)).toBeFocused()
+  await page.keyboard.type('Brokerage')
+  await expect(typeSelect(page)).toHaveValue('brokerage')
   await tabTo(field(page, 'Name'))
   await page.keyboard.type('Bonds')
   await tabTo(field(page, 'Balance'))
@@ -652,7 +727,7 @@ test('adds and deletes an account by keyboard alone', async ({ browserName, page
 
   await tabTo(editButton(page, 'Bonds'), back)
   await page.keyboard.press('Enter')
-  await expect(type(page, 'Investment')).toBeFocused()
+  await expect(typeSelect(page)).toBeFocused()
   await tabTo(formButton(page, 'Delete account'))
   await page.keyboard.press('Enter')
   const asked = dialog(page, 'Delete Bonds?')

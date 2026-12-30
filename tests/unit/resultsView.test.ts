@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDoc } from '@/domain/plan'
 import { chartView } from '@/features/firelab/services/chartView'
-import { leftOverView, tableView, verdictView } from '@/features/firelab/services/resultsView'
+import { tableView, verdictView } from '@/features/firelab/services/resultsView'
 import type { DollarMode } from '@/engines/projection/summary'
-import { account, entered, expense, from, income, monthlyExpense, plan, project, starter } from './plans'
+import { account, entered, expense, income, loan, monthlyExpense, plan, project, property, starter } from './plans'
 
 const view = (input: PlanDoc, mode: DollarMode = 'today') => verdictView(input, project(input), mode)
 
 // Born January 1960 and retiring at 67, as every starter plan here is.
 const short = starter({ cashCents: 2_400_000, yearlySpendingCents: 1_200_000 })
 const lasting = starter({ cashCents: 10_000_000, investmentCents: 50_000_000, yearlySpendingCents: 2_400_000 })
+
+type Held = Partial<PlanDoc> & { school?: boolean }
 
 describe('the verdict', () => {
   it("says when money runs short and by how much, in today's dollars", () => {
@@ -18,6 +20,15 @@ describe('the verdict', () => {
       sentence: 'Money runs short in December 2028 (age\u00a068), $313,000 in total.',
       support: 'Spending that is not covered is recorded, never borrowed.',
       compact: 'Short from December 2028 (age\u00a068) · Before tax',
+    })
+  })
+
+  it('names loan payments when one is not covered', () => {
+    const owing = plan(24, { loans: [loan({ balanceCents: 1_000_000, annualRate: 0, paymentCents: 50_000 })] })
+
+    expect(view(owing)).toMatchObject({
+      kind: 'shortfall',
+      support: 'Spending and loan payments that are not covered are recorded, never borrowed.',
     })
   })
 
@@ -30,8 +41,8 @@ describe('the verdict', () => {
 
     expect(projection.shortfalls.length).toBeGreaterThan(0)
     expect(view(even).kind).toBe('lasts')
-    const { hasShortfall, years } = tableView(projection, 'future')
-    expect(hasShortfall).toBe(false)
+    const { shows, years } = tableView(projection, 'future')
+    expect(shows.shortfall).toBe(false)
     expect(years.flatMap((year) => [year, ...year.months]).every((row) => row.shortfall === null)).toBe(true)
     expect(chartView(even, projection, 'future', '')!.shortfallIndex).toBeNull()
   })
@@ -51,13 +62,25 @@ describe('the verdict', () => {
     expect(view(lasting)).toEqual({
       kind: 'lasts',
       sentence: 'Your money lasts until age\u00a095.',
-      support: 'About $392,000 would be left at age\u00a095.',
+      support: 'About $392,000 in cash and investments would be left at age\u00a095.',
       compact: 'Lasts until age\u00a095 · Before tax',
     })
   })
 
   it('gives what would be left in future dollars', () => {
-    expect(view(lasting, 'future').support).toBe('About $783,000 would be left at age\u00a095.')
+    expect(view(lasting, 'future').support).toBe('About $783,000 in cash and investments would be left at age\u00a095.')
+  })
+
+  it('counts cash and investments only, and says that 529 savings are not in the figure', () => {
+    const input = plan(1, {
+      accounts: [account('cash', 'cash', 1_000), account('school', 'plan529', 5_000)],
+      expenses: [expense({ amountCents: 1 })],
+    })
+
+    expect(view(input).support).toBe(
+      'About $1,000 in cash and investments would be left at age\u00a095. 529 savings are not in this figure.',
+    )
+    expect(tableView(project(input), 'today').years[0]!.netWorth).toBe('$6,000')
   })
 
   it('says that nothing draws the money down when no spending is entered', () => {
@@ -67,6 +90,54 @@ describe('the verdict', () => {
       support: 'No spending is entered, so nothing draws your money down.',
       compact: 'Lasts until age\u00a095 · Before tax',
     })
+  })
+
+  const school = account('school', 'plan529', 5_000)
+  const home = property()
+  // Paid off from cash in its one month.
+  const debt = loan({ balanceCents: 100, annualRate: 0, paymentCents: 100 })
+
+  it.each([
+    ['Property is', { properties: [home] }],
+    ['Debts are', { loans: [debt] }],
+    ['529 savings are', { school: true }],
+    ['Property and debts are', { properties: [home], loans: [debt] }],
+    ['Property and 529 savings are', { properties: [home], school: true }],
+    ['Debts and 529 savings are', { loans: [debt], school: true }],
+    ['Property, debts and 529 savings are', { properties: [home], loans: [debt], school: true }],
+  ])('names what the figure leaves out: "%s not in this figure."', (said, { school: saves, ...held }: Held) => {
+    const input = plan(1, {
+      accounts: [account('cash', 'cash', 1_000), ...(saves ? [school] : [])],
+      expenses: [expense({ amountCents: 100 })],
+      ...held,
+    })
+
+    expect(view(input).support).toMatch(new RegExp(`at age\\u00a095\\. ${said} not in this figure\\.$`))
+  })
+
+  it('leaves property and debts out of the amount', () => {
+    const input = plan(12, {
+      accounts: [account('cash', 'cash', 1_000), account('work', '401k', 50_000)],
+      properties: [property()],
+      loans: [loan({ balanceCents: 2_000_000, annualRate: 0, paymentCents: 10_000 })],
+    })
+
+    // $51,000 less twelve payments of $100.
+    expect(view(input).support).toBe(
+      'About $49,800 in cash and investments would be left at age\u00a095. Property and debts are not in this figure.',
+    )
+  })
+
+  it.each([
+    ['only a home', { properties: [property()] }, 'lasts'],
+    ['only a loan', { loans: [loan()] }, 'shortfall'],
+    [
+      'a home and a loan that are both zero',
+      { properties: [property({ valueCents: 0 })], loans: [loan({ balanceCents: 0 })] },
+      'empty',
+    ],
+  ])('with %s, is "%s"', (_, held, kind) => {
+    expect(view(plan(12, held)).kind).toBe(kind)
   })
 
   const nothing = {
@@ -97,8 +168,8 @@ describe('the verdict', () => {
   })
 
   it.each([
-    [999, 'About $987 would be left at age\u00a095.'],
-    [1_234, 'About $1,220 would be left at age\u00a095.'],
+    [999, 'About $987 in cash and investments would be left at age\u00a095.'],
+    [1_234, 'About $1,220 in cash and investments would be left at age\u00a095.'],
   ])('keeps small amounts whole and rounds larger ones to three figures, with %i dollars', (dollars, support) => {
     const input = plan(12, { accounts: [account('cash', 'cash', dollars)], expenses: [monthlyExpense(1)] })
 
@@ -129,84 +200,6 @@ describe('the verdict while saving', () => {
     ['future', '$1,730,000'],
   ] as const)("gives the shortfall total in %s's dollars", (mode, total) => {
     expect(view(saver, mode).sentence).toContain(`, ${total} in total.`)
-  })
-})
-
-const leftOver = (input: PlanDoc, mode: DollarMode = 'today') => leftOverView(input, project(input), mode)
-
-const kept = (amount: string, year: number) =>
-  `Income you do not spend stays in cash and is not invested: ${amount} in ${year}, the first full year with money left over.`
-const ZERO = 'Cash earns 0% unless you change it.'
-
-describe('the left-over note', () => {
-  it("says what was left over in today's dollars", () => {
-    expect(leftOver(saver)).toEqual([kept('$24,000', 2027), ZERO])
-  })
-
-  it('says what was left over in future dollars', () => {
-    expect(leftOver(saver, 'future').join(' ')).toContain('$24,274 in 2027')
-  })
-
-  it('passes over a first year that is not full', () => {
-    expect(leftOver({ ...saver, startMonth: '2027-03' }, 'future')[0]).toContain(' in 2028, ')
-  })
-
-  it('passes over a year in which all income was spent', () => {
-    const input = plan(36, {
-      incomes: [income({ frequency: 'monthly', amountCents: 100_000 })],
-      expenses: [monthlyExpense(1_000), expense({ id: 'first-year', end: from('2028-01') })],
-    })
-    const later = plan(36, {
-      incomes: [income({ frequency: 'monthly', amountCents: 200_000 })],
-      expenses: [monthlyExpense(1_000), expense({ id: 'first-year', end: from('2028-01') })],
-    })
-
-    expect(leftOver(input)).toEqual(['No income is left over in any full year.'])
-    expect(leftOver(later)[0]).toBe(kept('$12,000', 2028))
-  })
-
-  it.each([
-    ['there is no income', starter({ cashCents: 2_400_000, yearlySpendingCents: 1_200_000 })],
-    ['the plan never has a full year', plan(11, { incomes: [income()] })],
-  ])('says that nothing is left over when %s', (_, input) => {
-    expect(leftOver(input)).toEqual(['No income is left over in any full year.'])
-    expect(leftOver(input, 'future')).toEqual(['No income is left over in any full year.'])
-  })
-
-  const earning = { incomes: [income({ frequency: 'monthly', amountCents: 100_000 })] }
-  // As a starter plan has it, where the test plans above count every rate as entered.
-  const cashAtDefault = { ...plan(1).assumptions, cashReturn: { value: 0, source: 'default' as const } }
-
-  it('names the account that receives the money when there are several cash accounts', () => {
-    const input = plan(12, {
-      ...earning,
-      assumptions: cashAtDefault,
-      accounts: [
-        account('savings', 'investment', 0, { name: 'Brokerage' }),
-        account('first', 'cash', 0, { name: 'Checking' }),
-        account('second', 'cash', 0, { name: 'Rainy day' }),
-      ],
-    })
-
-    expect(leftOver(input)).toEqual([kept('$12,000', 2027), 'Unspent income goes into Checking.', ZERO])
-  })
-
-  it('does not say that cash earns 0% once a cash return is entered', () => {
-    const input = plan(12, { ...earning, assumptions: { ...plan(1).assumptions, cashReturn: entered(0) } })
-    const byDefault = plan(12, { ...earning, assumptions: cashAtDefault })
-
-    expect(leftOver(input)).toEqual([kept('$12,000', 2027)])
-    expect(leftOver(byDefault)).toContain(ZERO)
-  })
-
-  it('does not say that cash earns 0% when the receiving account has its own return', () => {
-    const input = plan(12, {
-      ...earning,
-      accounts: [account('cash', 'cash', 0, { annualReturn: 0.02 })],
-      assumptions: cashAtDefault,
-    })
-
-    expect(leftOver(input)).toEqual([kept('$12,000', 2027)])
   })
 })
 
@@ -288,14 +281,14 @@ describe('the year and month table', () => {
   })
 
   it('gives a shortfall only where there is one, and no figure where none', () => {
-    const { hasShortfall, years } = table(short)
+    const { shows, years } = table(short)
 
-    expect(hasShortfall).toBe(true)
+    expect(shows.shortfall).toBe(true)
     // $24,000 lasts two years of $12,000, in today's dollars a little less.
     expect(years[0]!.shortfall).toBeNull()
     expect(years.at(-1)!.shortfall).toBe('$12,000')
-    expect(table(saver).hasShortfall).toBe(true)
-    expect(table(lasting).hasShortfall).toBe(false)
+    expect(table(saver).shows.shortfall).toBe(true)
+    expect(table(lasting).shows.shortfall).toBe(false)
   })
 
   it('shows a negative amount with a minus sign, and never a negative zero', () => {
@@ -308,13 +301,102 @@ describe('the year and month table', () => {
 
   it('is headed with the kind of dollars, before tax, and says why figures may not add up', () => {
     const rounded = 'Rounded to the nearest dollar, so a row can differ by $1.'
+    const refill = 'Left over refills cash to the amount you keep before it goes anywhere else.'
 
     expect(table(saver).heading).toBe("Year by year, before tax, in today's dollars")
     expect(table(saver).captions).toEqual([
       rounded,
       "Rows don't add up exactly, because inflation lowers the value of balances. Future dollars add up.",
+      refill,
     ])
     expect(table(saver, 'future').heading).toBe('Year by year, before tax, in future dollars')
-    expect(table(saver, 'future').captions).toEqual([rounded])
+    expect(table(saver, 'future').captions).toEqual([rounded, refill])
+  })
+})
+
+describe('the columns of the table', () => {
+  const USUAL = ['netWorth', 'income', 'spending', 'leftOver', 'growth', 'cash', 'investments']
+  const columns = (view: ReturnType<typeof tableView>) =>
+    Object.entries(view.shows).flatMap(([column, shown]) => (shown ? [column] : []))
+  // A $400,000 home, a $20,000 loan paid at $100 a month, $1,000 of cash and a $50,000 401(k).
+  const held = plan(36, {
+    accounts: [account('cash', 'cash', 1_000), account('work', '401k', 50_000)],
+    properties: [property({ change: { kind: 'none' } })],
+    loans: [loan({ balanceCents: 2_000_000, annualRate: 0, paymentCents: 10_000 })],
+  })
+  const dollars = (text: string) => Number(text.replace(/[$,]/g, ''))
+
+  it.each([
+    ['cash and an investment account', starter({ cashCents: 100 })],
+    ['cash alone', plan(12, { accounts: [account('cash', 'cash', 1)] })],
+  ])('are as before with %s', (_, input) => {
+    expect(columns(table(input))).toEqual(USUAL)
+  })
+
+  it('add loan payments, retirement accounts, property and what is owed, in place of an investment column', () => {
+    expect(columns(table(held))).toEqual([
+      'netWorth',
+      'income',
+      'spending',
+      'loanPayments',
+      'leftOver',
+      'growth',
+      'cash',
+      'retirement',
+      'property',
+      'owed',
+    ])
+    expect(table(held, 'future').years[0]).toMatchObject({
+      loanPayments: '$1,200',
+      retirement: '$49,800',
+      property: '$400,000',
+      owed: '$18,800',
+      netWorth: '$431,000',
+    })
+  })
+
+  it('keep investments apart from retirement accounts when the plan has both', () => {
+    const input = plan(12, {
+      accounts: [account('cash', 'cash', 1), account('a', 'brokerage', 20), account('work', '401k', 300)],
+    })
+    const view = table(input)
+
+    expect(columns(view)).toEqual([...USUAL, 'retirement'])
+    expect(view.years[0]).toMatchObject({ investments: '$20', retirement: '$300' })
+  })
+
+  it('have assets less what is owed equal to net worth in every row', () => {
+    const rows = table(held, 'future').years.flatMap((year) => [year, ...year.months])
+
+    expect(rows).toHaveLength(39)
+    for (const row of rows) {
+      const assets = [row.cash, row.investments, row.retirement, row.property].map(dollars)
+      expect(assets.reduce((sum, value) => sum + value, 0) - dollars(row.owed)).toBe(dollars(row.netWorth))
+    }
+  })
+
+  // The engine's own savings are tested with the engine. Here the figures are put into its result.
+  it.each([
+    ['saved', { savedCents: 50_000 }, ['saved']],
+    ['added by an employer', { savedCents: 50_000, matchCents: 25_000 }, ['saved', 'match']],
+  ])('show what was %s once any year has a figure', (_, figures, added) => {
+    const projection = project(starter({ cashCents: 100 }))
+    Object.assign(projection.months[40]!, figures)
+    const view = tableView(projection, 'future')
+
+    expect(columns(view)).toEqual(expect.arrayContaining([...USUAL, ...added]))
+    expect(columns(view)).toHaveLength(USUAL.length + added.length)
+    expect(view.years[3]).toMatchObject({ saved: '$500' })
+    expect(view.captions.includes('Employer money is not part of Left over.')).toBe(added.includes('match'))
+  })
+
+  it.each([
+    ['a home', { properties: [property()] }],
+    ['a loan', { loans: [loan()] }],
+  ])('say that changes in value and interest have no column, with %s', (_, has) => {
+    const caption = 'Changes in property value and loan interest have no column.'
+
+    expect(table(plan(12, has)).captions.at(-1)).toBe(caption)
+    expect(table(plan(12)).captions).not.toContain(caption)
   })
 })

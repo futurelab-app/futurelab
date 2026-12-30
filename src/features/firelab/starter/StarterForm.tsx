@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useController, useForm, type Control } from 'react-hook-form'
 import { ageAt, monthIndex, toMonthKey } from '@/domain/months'
 import { birthYearLimits, isStartingAge, MAX_RETIREMENT_AGE, MIN_RETIREMENT_AGE } from '@/domain/plan'
 import { z } from '@/domain/zod'
+import { AboutYourData } from '@/shared/AboutYourData'
 import { useDraft } from '@/shared/drafts'
 import { ErrorNotice } from '@/shared/ErrorNotice'
 import { birthYearError, moneyError, wholeAgeError } from '@/shared/inputs/errorText'
@@ -175,9 +176,11 @@ type Props = {
   /** Another tab created a plan while this form was being filled. */
   createdElsewhere: boolean
   onCreation(state: Creation): void
+  /** Other ways to begin, shown under the form. */
+  actions?: ReactNode
 }
 
-export function StarterForm({ createdElsewhere, onCreation }: Props) {
+export function StarterForm({ createdElsewhere, onCreation, actions }: Props) {
   const locked = useReadOnly() || createdElsewhere
   const [schema] = useState(() => starterSchema(currentMonth()))
   const [failed, setFailed] = useState(false)
@@ -226,6 +229,7 @@ export function StarterForm({ createdElsewhere, onCreation }: Props) {
           </Button>
         </Alert>
       )}
+      <AboutYourData level="h3" />
       <form noValidate onSubmit={save} className="flex flex-col gap-4">
         <Locked value={locked}>
           {GROUPS.map(({ key, Fields }) => (
@@ -241,6 +245,7 @@ export function StarterForm({ createdElsewhere, onCreation }: Props) {
           {isSubmitting ? 'Creating your plan…' : 'Show my projection'}
         </Button>
       </form>
+      {actions}
     </Card>
   )
 }

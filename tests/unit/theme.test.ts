@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetTheme, useTheme, type ThemeChoice } from '@/app/settings/theme'
+import { resetTheme, setTheme, useTheme, type ThemeChoice } from '@/app/settings/theme'
 
 const KEY = 'futurelab.theme'
 const SCRIPT = readFileSync('public/theme.js', 'utf8')
@@ -54,6 +54,17 @@ describe('theme', () => {
 
     expect(renderHook(() => useTheme()).result.current[0]).toBe(choice)
     expect(applied()).toEqual([shown, shown === 'dark' ? DARK : LIGHT])
+  })
+
+  it('can be set without a screen, as a restore does', () => {
+    openPage()
+    const { result } = renderHook(() => useTheme())
+
+    act(() => setTheme('dark'))
+
+    expect(result.current[0]).toBe('dark')
+    expect(applied()).toEqual(['dark', DARK])
+    expect(localStorage.getItem(KEY)).toBe('dark')
   })
 
   it('applies a choice at once and keeps it for the next visit', () => {

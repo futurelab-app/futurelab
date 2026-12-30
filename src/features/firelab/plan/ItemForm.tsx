@@ -13,7 +13,7 @@ import { changedElsewhereSince, changePlan, useReadOnly } from '../services/plan
 import { useOpenForm } from './openForm'
 import { ShowPlan } from './showPlan'
 
-export type ItemKind = 'account' | 'income' | 'expense'
+export type ItemKind = 'account' | 'income' | 'expense' | 'property' | 'loan'
 
 /**
  * Why a form closes, when that changes what happens next: it starts again from the latest saved item, another form is
@@ -23,6 +23,9 @@ export type Closing = 'reload' | 'makeWay' | 'deleted'
 
 /** Marks the reason an item cannot be deleted, so that a field locked for the same reason can point to it. */
 export const DELETE_REASON_ID = 'item-delete-reason'
+
+/** What the question before deleting an item says, which a caller can add to. */
+export const DELETE_BODY = "The projection updates right away. This can't be undone."
 
 /** `Values` is what the fields hold, and `Parsed` what the schema makes of it. */
 export type ItemFormProps<Values extends FieldValues, Item, Parsed = Values> = {
@@ -36,8 +39,15 @@ export type ItemFormProps<Values extends FieldValues, Item, Parsed = Values> = {
   /** Replaces the item with the same id, or adds it at the end. */
   put(plan: PlanDoc, item: Item): PlanDoc
   remove(plan: PlanDoc, id: string): PlanDoc
+  /**
+   * Whether something the save would write over is no longer what the form showed. Nothing is then written, also when
+   * the person chose to save over the latest version.
+   */
+  clashes?(latest: PlanDoc, item: Item): boolean
   /** Why the item must stay, which disables deleting it. */
   deleteBlockedReason?: string
+  /** What the question before deleting says. */
+  deleteBody?: string
   /** The fields, which read the form from its context. */
   children: ReactNode
   onClose(closing?: Closing): void
@@ -99,6 +109,7 @@ export function ItemForm<
   Parsed,
 >(props: ItemFormProps<Values, Item, Parsed>) {
   const { kind, existing, schema, defaultValues, toItem, put, remove, deleteBlockedReason, children, onClose } = props
+  const { deleteBody = DELETE_BODY, clashes } = props
   const form = useForm<Values, unknown, Parsed>({ resolver: zodResolver(schema), defaultValues })
   const { isDirty, isSubmitting } = form.formState
   // A new item keeps one id, so that saving it twice cannot add it twice.
@@ -153,7 +164,7 @@ export function ItemForm<
     const item = toItem(values, id)
     const result = await changePlan(
       (latest) => put(latest, item),
-      (latest) => !overwrite && changedElsewhereSince(seen, latest),
+      (latest) => (!overwrite && changedElsewhereSince(seen, latest)) || !!clashes?.(latest, item),
     )
     if (result.ok) onClose()
     else if (result.reason === 'conflict' && result.latest) {
@@ -265,7 +276,7 @@ export function ItemForm<
         <ConfirmDialog
           open={deletion === 'asked'}
           title={`Delete ${existing.name}?`}
-          body="The projection updates right away. This can't be undone."
+          body={deleteBody}
           confirmLabel={`Delete ${kind}`}
           busyLabel="Deleting…"
           cancelLabel="Keep it"

@@ -25,12 +25,12 @@ type FormFieldProps = {
 export function FormField({ id, label, helper, error, aside, describedBy, status, children }: FormFieldProps) {
   const describing = [describedBy, helper && `${id}-helper`, error && `${id}-error`].filter(Boolean).join(' ')
   const name = (
-    <FieldLabel id={`${id}-label`} htmlFor={id}>
+    <FieldLabel id={`${id}-label`} htmlFor={id} className="wrap-anywhere">
       {label}
     </FieldLabel>
   )
   const problem = error && (
-    <FieldError id={`${id}-error`} className="flex items-start gap-1">
+    <FieldError id={`${id}-error`} className="flex items-start gap-1 wrap-anywhere">
       <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       {error}
     </FieldError>

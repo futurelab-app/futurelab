@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { storedRecords, writePlan } from './database'
+import { CURRENT_DATABASE, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
 import { cutOff, openPlan, openStarter, otherTab, SAVINGS, SCREENS, showSide } from './screens'
 import { answer, ANSWERS, RESULT, savedPlan, submit } from './starter'
@@ -15,6 +15,7 @@ declare global {
     changedSince?: boolean
     focusedBefore?: Element | null
     scrolledBefore?: number
+    valuesBefore?: string
   }
 }
 
@@ -36,6 +37,18 @@ const LIST_SKELETON = unit('ItemForm.test.tsx', 'shows two rows of placeholders 
 const AS_SAVED = e2e('autosave', 'an invalid or empty value says so, and changes neither')
 const WRITE_FAILS = unit('AutosaveField.test.tsx', 'says that a failed write was not saved, keeps the text and tries')
 const NOTE = unit('cashFlowView.test.ts', 'takes the retirement age of the plan it is given')
+const RESTART_FULL = e2e('restart', 'leaves the plan and its versions as they were when storage is full')
+const RESTORE_FULL = e2e('restore', 'changes nothing when storage is full, and restores on a second try')
+const RECOVER_FULL = e2e('versions', 'changes nothing when storage is full')
+const LOAN_FAILS = e2e('loans', 'writes neither the loan nor the expense when the write fails')
+const RESTORE_BUSY = e2e('restore', 'says that it is checking and then restoring, and cannot be left while restoring')
+const RESTORE_WIDTHS = e2e('restore', 'passes the screen check with ')
+const EVERY_BLOCK = e2e('breakdown', 'adds up every block of a month and of a year, in ')
+const BACKUP_BUSY = e2e('reminder', 'is busy while the file is made, then names the file')
+const BACKUP_UNMADE = e2e('reminder', 'says that the data is unchanged when the file could not be handed over')
+const NO_ORDER = e2e('savings-order', 'has no move buttons for one saving, and no section without savings or a choice')
+const FULL_LIST = unit('ItemForm.test.tsx', 'gives the limit of the ')
+const CARD_NOT_SAVED = e2e('leftover', 'keeps what was picked when it cannot be saved, and says so')
 
 /** Every screen and part of the app, with each state the interface rules list for it. */
 const STATES: Record<string, Record<string, Test[]>> = {
@@ -219,6 +232,11 @@ const STATES: Record<string, Record<string, Test[]>> = {
     overflow: [e2e('settings', 'wraps at 320px with text twice as large, and cuts nothing off')],
     'long text': [e2e('settings', 'wraps at 320px with text twice as large, and cuts nothing off'), FITS],
   },
+  'backup section': {
+    empty: [e2e('backup', 'has nothing to save before there is a plan')],
+    loading: [e2e('backup', 'hands the file over within the press, and notes the backup once it is shared')],
+    error: [e2e('backup', 'says that the data is unchanged when the file could not be handed over')],
+  },
   'confirmation dialogs': {
     loading: [e2e('delete-all', 'is busy while deleting, and cannot be cancelled then')],
     error: [
@@ -230,6 +248,157 @@ const STATES: Record<string, Record<string, Test[]>> = {
   'toasts and framed screen': {
     overflow: [here(LAST_WORDS)],
     'long text': [here(LAST_WORDS)],
+  },
+  'property, loan and version lists': {
+    empty: [
+      e2e('property', 'passes the accessibility and layout checks, empty, filled in and with a long name'),
+      e2e('loans', 'adds a loan, shows when it is paid off, and lowers the spending that included it'),
+      e2e('versions', 'says that there are no earlier versions yet'),
+    ],
+    loading: [LIST_SKELETON, e2e('versions', 'shows two placeholders while storage is still opening')],
+  },
+  'every write of the new parts': {
+    loading: [
+      BACKUP_BUSY,
+      RESTORE_BUSY,
+      e2e('restart', 'restarts once for two presses, and cannot be left while restarting'),
+      here(SAVING),
+    ],
+    error: [
+      e2e('property', 'keeps every typed value when the write fails'),
+      LOAN_FAILS,
+      e2e('savings-order', 'says that a move was not saved, and keeps the order'),
+      CARD_NOT_SAVED,
+      RESTORE_FULL,
+      RECOVER_FULL,
+      RESTART_FULL,
+    ],
+  },
+  'restore, recovery, restart and loan with expense': {
+    error: [RESTORE_FULL, RECOVER_FULL, RESTART_FULL, LOAN_FAILS],
+  },
+  'chart, table and breakdown with every kind of money': {
+    populated: [
+      e2e('chart', 'names and draws six kinds of money, in the '),
+      e2e('results', 'adds up every column of a plan with every kind of money, and scrolls them at 320px'),
+      EVERY_BLOCK,
+    ],
+  },
+  'loan with a change to an expense': { partial: [LOAN_FAILS] },
+  'saving without a salary': {
+    partial: [unit('contributionView.test.ts', 'says on its row that it is not counted, and nothing about a match')],
+  },
+  'table with every column': {
+    overflow: [e2e('results', 'adds up every column of a plan with every kind of money, and scrolls them at 320px')],
+  },
+  'preview, breakdown and settings on a phone': {
+    overflow: [RESTORE_WIDTHS, e2e('breakdown', 'passes the screen checks open, '), FITS],
+  },
+  'savings order': {
+    empty: [NO_ORDER],
+    'zero, one or many': [NO_ORDER],
+    error: [
+      e2e('savings-order', 'says that a move was not saved, and keeps the order'),
+      e2e('savings-order', 'sets the amount to keep in cash, refuses a wrong one, and goes back to the default'),
+    ],
+    partial: [unit('contributionView.test.ts', 'explains an amount above the balance, and one that changes nothing')],
+  },
+  'update balances': {
+    empty: [e2e('restart', 'asks only about what the plan has')],
+    partial: [e2e('restart', 'refuses blank values and a payment that is too small')],
+    error: [
+      e2e('restart', 'keeps the entries when the plan changed in another tab, and takes the latest'),
+      RESTART_FULL,
+    ],
+    'long text': [e2e('restart', 'fits a narrow screen on both steps'), FITS],
+  },
+  'restore file': {
+    error: [
+      e2e('restore', 'refuses '),
+      e2e('restore', 'reads a file of exactly the limit, and refuses one byte more without reading it'),
+      e2e('restore', 'says that a file could not be read, and changes nothing'),
+    ],
+  },
+  'version list': {
+    'zero, one or many': [
+      e2e('versions', 'says that there are no earlier versions yet'),
+      e2e('versions', 'recovers the oldest of ten, keeps ten with the replaced plan first, and can undo'),
+    ],
+    error: [
+      e2e('versions', 'says that the list could not be read'),
+      e2e('versions', 'says that a version of a newer format cannot be opened, and gives it no button'),
+    ],
+  },
+  'chart series': {
+    'zero, one or many': [e2e('chart', 'lists only what the plan has: cash and net worth for cash alone')],
+  },
+  'long names, type labels and the verdict in the preview': {
+    'long text': [
+      e2e('account-types', 'wraps a long name at 320px and keeps its amount on one line'),
+      e2e('savings', 'wraps long names in the questions, the rows and the delete question at 320px'),
+      RESTORE_WIDTHS,
+    ],
+  },
+  'type picker': {
+    empty: [e2e('account-types', 'adds a 401(k) by name, which is saved and projected')],
+    error: [e2e('account-types', 'keeps the only cash account a cash account, and says why')],
+    'long text': [e2e('account-types', 'wraps a long name at 320px and keeps its amount on one line'), FITS],
+  },
+  'leftover question': {
+    empty: [
+      unit('leftOverView.test.ts', 'asks nothing when nothing is left to place'),
+      unit('leftOverView.test.ts', 'says that nothing is left over when '),
+    ],
+    loading: [here(PLACEHOLDERS)],
+    error: [CARD_NOT_SAVED, e2e('leftover', 'says what is missing from a choice, by keyboard')],
+  },
+  'paycheck savings warning': {
+    populated: [
+      e2e('leftover', 'warns that savings pay for what is saved from the paycheck'),
+      unit('leftOverView.test.ts', 'is not given when nothing is saved from the paycheck'),
+    ],
+    'long text': [e2e('leftover', 'warns beside a shortfall, on a screen 320px wide')],
+  },
+  'property list and form': {
+    empty: [e2e('property', 'adds a car, which the row, the table and the chart show')],
+    partial: [e2e('property', 'saves nothing until a change rule is chosen, and keeps the rate in range')],
+  },
+  'property and loan lists': { 'zero, one or many': [FULL_LIST] },
+  'loan list and form': {
+    empty: [e2e('loans', 'adds a loan, shows when it is paid off, and lowers the spending that included it')],
+    error: [e2e('loans', 'refuses a payment that does not cover the interest'), LOAN_FAILS],
+    partial: [e2e('loans', 'adds a loan, shows when it is paid off, and lowers the spending that included it')],
+  },
+  'restore preview': {
+    empty: [
+      e2e('restore', 'restores a saved backup after everything was deleted, from the starter form'),
+      e2e('restore', 'refuses '),
+    ],
+    loading: [RESTORE_BUSY],
+    overflow: [RESTORE_WIDTHS],
+  },
+  'what you add and the employer match': {
+    empty: [e2e('savings', 'enters 10% of salary into a 401(k) with an employer who matches half')],
+    error: [
+      e2e('savings', 'accepts 0 to 100 percent saved, and a match of 0 to 200 percent'),
+      e2e('savings', 'says why pay choices are off without a salary'),
+    ],
+    partial: [e2e('savings', 'counts one match over a 401(k) and a Roth 401(k), and says so on both')],
+  },
+  'month and year breakdown': {
+    populated: [EVERY_BLOCK],
+    error: [e2e('breakdown', 'closes when a change in another tab leaves no projection')],
+    'zero, one or many': [
+      e2e('breakdown', 'stops at the first and the last month and year of the plan'),
+      unit('breakdownView.test.ts', 'says only that it is paid off in the months after the last payment'),
+    ],
+  },
+  'backup buttons and reminder': {
+    loading: [
+      BACKUP_BUSY,
+      e2e('backup', 'hands the file over within the press, and notes the backup once it is shared'),
+    ],
+    error: [BACKUP_UNMADE, e2e('reminder', 'notes nothing when the sheet is closed')],
   },
 }
 
@@ -250,7 +419,7 @@ test('names a test for every state of every screen', () => {
     Object.entries(listed).map(([state, tests]) => ({ name: `${surface}, ${state}`, tests })),
   )
 
-  expect(states).toHaveLength(98)
+  expect(states).toHaveLength(149)
   expect(states.filter(({ tests }) => !tests.length).map(({ name }) => name)).toEqual([])
   const missing = states.flatMap(({ name, tests }) =>
     tests.filter(([file, title]) => !declares(file, title)).map(([file, title]) => `${name}: ${file} "${title}"`),
@@ -271,7 +440,7 @@ function lockPlans(database: IDBDatabase) {
 
 test(PLACEHOLDERS, async ({ page, context }) => {
   const other = await otherTab(context)
-  await writePlan(other, savedPlan(), 10)
+  await writePlan(other, savedPlan(), CURRENT_DATABASE)
   // The first read says that there is a plan. The next one, for the screen, waits behind a write that stays open.
   // The first transaction is the database library looking at what is there, and the second is that first read.
   await page.addInitScript(`{
@@ -303,6 +472,8 @@ test(PLACEHOLDERS, async ({ page, context }) => {
   // The plan side, which stands beside the results only on a wide screen.
   const wide = page.viewportSize()!.width >= 1024
   await expect(page.locator('main [aria-busy="true"]').first()).toBeVisible({ visible: wide })
+  // The line that will ask about leftover money, under the verdict's placeholders.
+  await expect(page.locator('[aria-busy="true"] + [data-slot="skeleton"]')).toHaveCount(1)
 
   await page.evaluate(() => window.releasePlan!())
 
@@ -322,6 +493,7 @@ test(MANY, async ({ page, context }) => {
     growth: { kind: 'inflation' },
     start: { at: 'planStart' },
     end: { at: 'planEnd' },
+    payMonth: null,
   }
   const thirty = <T extends { id: string; name: string }>(item: T) =>
     Array.from({ length: 30 }, (_, index) => ({
@@ -330,7 +502,7 @@ test(MANY, async ({ page, context }) => {
       name: `${item.name} ${index + 1}`,
     }))
   const other = await otherTab(context)
-  await writePlan(other, { ...record, incomes: thirty(pay), expenses: thirty(record.expenses[0]!) }, 10)
+  await writePlan(other, { ...record, incomes: thirty(pay), expenses: thirty(record.expenses[0]!) }, CURRENT_DATABASE)
   await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Assumptions', exact: true, includeHidden: true })).toBeAttached()
@@ -354,6 +526,7 @@ test(SAVING, async ({ page }) => {
   await openPlan(page)
   await showSide(page, 'Plan')
   await page.getByRole('button', { name: 'Add account' }).click()
+  await page.getByLabel('Type', { exact: true }).selectOption('brokerage')
   await page.getByLabel('Name', { exact: true }).fill('Bonds')
   await page.getByLabel('Balance', { exact: true }).fill('100')
   await page.evaluate(
@@ -553,8 +726,13 @@ async function hasEffect(page: Page, name: string): Promise<boolean> {
   await page.evaluate(() => {
     window.focusedBefore = document.activeElement
     window.scrolledBefore = window.scrollY
+    window.valuesBefore = [...document.querySelectorAll('input')].map((input) => input.value).join('\n')
   })
 
+  // A file picker leaves no trace in the page, and is an effect all the same.
+  let pickedFile = false
+  const picker = () => (pickedFile = true)
+  page.on('filechooser', picker)
   if (hidden) await button.press('Space')
   else await button.click()
 
@@ -567,10 +745,19 @@ async function hasEffect(page: Page, name: string): Promise<boolean> {
             // A button that only takes the focus has done nothing.
             const movedOn =
               focused !== window.focusedBefore && focused !== document.body && !focused?.matches('[data-under-test]')
-            return !window.sameDocument || window.changedSince || movedOn || window.scrollY !== window.scrolledBefore
+            const filled =
+              [...document.querySelectorAll('input')].map((input) => input.value).join('\n') !== window.valuesBefore
+            return (
+              !window.sameDocument ||
+              window.changedSince ||
+              movedOn ||
+              filled ||
+              window.scrollY !== window.scrolledBefore
+            )
           })
           // The page can be between two documents while it reloads.
-          .catch(() => false),
+          .catch(() => false)
+          .then((changed) => changed || pickedFile),
       { timeout: 5000 },
     )
     .toBe(true)
@@ -578,6 +765,7 @@ async function hasEffect(page: Page, name: string): Promise<boolean> {
       () => true,
       () => false,
     )
+    .finally(() => page.off('filechooser', picker))
 }
 
 /** A new tab on an empty app. */
@@ -595,33 +783,44 @@ async function emptyTab(context: BrowserContext) {
   return page
 }
 
-test('every button on every screen does something', async ({ context }) => {
-  // It opens a screen afresh for each button.
-  test.setTimeout(300_000)
-  // Each name is pressed on the first screen that has it, and a reload or a retry again wherever it stands alone.
-  const pressed = new Set<string>()
-  const idle: string[] = []
+/** Enough parts, run at the same time, that each stays far inside its time. */
+const PARTS = 6
 
-  for (const screen of SCREENS) {
-    let page = await emptyTab(context)
-    await screen.open(page, context)
-    const names = [...new Set(await pressable(page))].filter((name) => {
-      const key = name === 'Reload' || name === 'Try again' ? `${screen.name}: ${name}` : name
-      return !pressed.has(key) && !!pressed.add(key)
-    })
+/** The part that presses the button of this name. By the name alone, so that every part agrees. */
+const partOf = (key: string) => [...key].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % PARTS
 
-    for (const [index, name] of names.entries()) {
-      if (index > 0) {
-        page = await emptyTab(context)
-        await screen.open(page, context)
+for (let part = 0; part < PARTS; part++) {
+  test(`every button on every screen does something, part ${part + 1} of ${PARTS}`, async ({ context }) => {
+    // It opens every screen, and a screen afresh for each button of its part.
+    test.setTimeout(300_000)
+    // Each name is pressed on the first screen that has it, and a reload or a retry again wherever it stands alone.
+    const seen = new Set<string>()
+    const idle: string[] = []
+
+    for (const screen of SCREENS) {
+      let page = await emptyTab(context)
+      await screen.open(page, context)
+      let untouched = true
+
+      for (const name of new Set(await pressable(page))) {
+        const key = name === 'Reload' || name === 'Try again' ? `${screen.name}: ${name}` : name
+        if (seen.has(key)) continue
+        seen.add(key)
+        if (partOf(key) !== part) continue
+
+        if (!untouched) {
+          page = await emptyTab(context)
+          await screen.open(page, context)
+        }
+        untouched = false
+        if (!(await hasEffect(page, name))) idle.push(`${screen.name}: ${name}`)
       }
-      if (!(await hasEffect(page, name))) idle.push(`${screen.name}: ${name}`)
     }
-  }
 
-  expect(idle).toEqual([])
-  expect(pressed.size).toBeGreaterThan(20)
-})
+    expect(idle).toEqual([])
+    expect(seen.size).toBeGreaterThan(20)
+  })
+}
 
 for (const [title, answers] of [
   ['a plan that lasts', SAVINGS],
@@ -646,6 +845,43 @@ for (const [title, answers] of [
   })
 }
 
+/** The screen of that name in the shared list. */
+const screenNamed = (wanted: string) => SCREENS.find(({ name }) => name === wanted)!
+
+const PREVIEW_SAYS = 'Results are before tax. Taxes will make them look worse.'
+const BREAKDOWN_SAYS = [/· Before tax · Today's dollars$/, 'Taxes are not modeled yet. They will make this look worse.']
+
+for (const [block, screen, said] of [
+  [
+    'the line about leftover cash',
+    'results with every kind of money, and the line about leftover cash',
+    [/ goes into Brokerage\. Before tax\.$/],
+  ],
+  [
+    'the question about leftover cash',
+    'the question about leftover cash, sent without an answer',
+    [/ is left over in 2027\. .*Before tax\.$/],
+  ],
+  [
+    'the paycheck savings warning',
+    'the warning that savings from pay leave too little, beside a shortfall',
+    [/^After your paycheck savings, .*Before tax\.$/],
+  ],
+  ['the breakdown of a year', 'the breakdown of a year', BREAKDOWN_SAYS],
+  ['the breakdown of a month', 'the breakdown of a month', BREAKDOWN_SAYS],
+  ['the preview of a restore', 'the preview of a restore beside the plan here', [PREVIEW_SAYS]],
+  ['the preview of a restore on an empty device', 'the preview of a restore on an empty device', [PREVIEW_SAYS]],
+  ['the preview of a recovery', 'the preview of an earlier version to recover', [PREVIEW_SAYS]],
+  ['each earlier version', 'Settings with ten earlier versions and a backup file made', [/^Net worth .*, before tax$/]],
+] as const) {
+  test(`says "Before tax" on ${block}`, async ({ page, context }) => {
+    await screenNamed(screen).open(page, context)
+
+    for (const text of said) await expect(page.getByText(text).first()).toBeVisible()
+    if (block === 'each earlier version') await expect(page.getByText(said[0]!)).toHaveCount(10)
+  })
+}
+
 test('keeps plan values out of the address, the console and the browser key store', async ({ page, context }) => {
   // Made up, and unlike anything else the app holds.
   const values = ['Zanzibar', '1961', '987654', '987,654', '43210', '43,210', '31337', '31,337']
@@ -662,6 +898,7 @@ test('keeps plan values out of the address, the console and the browser key stor
   await submit(page)
   await showSide(page, 'Plan')
   await page.getByRole('button', { name: 'Add account' }).click()
+  await page.getByLabel('Type', { exact: true }).selectOption('brokerage')
   await page.getByLabel('Name', { exact: true }).fill('Zanzibar nest egg')
   await page.getByLabel('Balance', { exact: true }).fill('31337')
 
@@ -699,7 +936,7 @@ test('keeps plan values out of the address, the console and the browser key stor
     state: history.state,
     title: document.title,
   }))
-  expect(Object.keys(kept.local).sort()).toEqual(['futurelab.dollarMode', 'futurelab.theme'])
+  expect(Object.keys(kept.local).sort()).toEqual(['futurelab.backupClock', 'futurelab.dollarMode', 'futurelab.theme'])
   const everywhere = [...said, JSON.stringify(kept), JSON.stringify(await context.cookies())].join('\n')
   expect(values.filter((value) => everywhere.includes(value))).toEqual([])
 })

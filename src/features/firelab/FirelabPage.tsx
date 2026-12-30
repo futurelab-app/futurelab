@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { PlanDoc } from '@/domain/plan'
 import { useHasDraft } from '@/shared/drafts'
@@ -8,34 +8,60 @@ import { Skeleton } from '@/shared/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs'
 import { useTall, useWide } from '@/shared/useWide'
 import { PlanPanel, PlanSkeleton } from './plan/PlanPanel'
-import { ShowPlan } from './plan/showPlan'
+import { OpenLeftOver, ShowPlan } from './plan/showPlan'
 import { preloadChart } from './results/ChartSection'
 import { CompactVerdict } from './results/CompactVerdict'
+import type { LeftOverHandle } from './results/LeftOverChoice'
 import { ResultsPanel, ResultsSkeleton } from './results/ResultsPanel'
+import { usePlanGeneration } from './services/planEditor'
 import { usePlan, useProjection } from './services/planning'
 import { StarterForm, type Creation } from './starter/StarterForm'
 
-export function FirelabPage() {
+/** Runs `then` once no dialog is on screen, which would otherwise keep the focus. Returns a way to give up. */
+function onceNoDialogIsOpen(then: () => void): () => void {
+  let cancelled = false
+  const observer = new MutationObserver(() => check())
+  function check() {
+    if (document.querySelector('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]')) return
+    observer.disconnect()
+    // Outside React's own work, so that `then` can flush.
+    queueMicrotask(() => !cancelled && then())
+  }
+  observer.observe(document.body, { childList: true, subtree: true })
+  check()
+  return () => {
+    cancelled = true
+    observer.disconnect()
+  }
+}
+
+export function FirelabPage({ starterActions }: { starterActions?: ReactNode }) {
   const state = usePlan()
   const hasDraft = useHasDraft()
-  const [onStarter, setOnStarter] = useState(false)
+  const generation = usePlanGeneration()
+  // The replacement that the results were last shown for.
+  const shownFor = useRef(generation)
+  // The generation the starter form came on screen in, or null while it is not there.
+  const [starterSince, setStarterSince] = useState<number | null>(null)
   const [creation, setCreation] = useState<Creation>('none')
 
   // Once, on the starter form too: a first visit can go offline before there is a plan to draw.
   useEffect(() => preloadChart(), [])
 
-  // A plan that this tab did not create leaves a filled form in place, so that what was typed can be copied.
-  const showStarter = state.status === 'none' || (onStarter && hasDraft && creation !== 'created')
-  if (state.status !== 'loading' && showStarter !== onStarter) {
-    setOnStarter(showStarter)
+  // A plan that this tab did not create or restore leaves a filled form in place, so that what was typed can be copied.
+  const showStarter = state.status === 'none' || (starterSince === generation && hasDraft && creation !== 'created')
+  if (state.status !== 'loading' && showStarter !== (starterSince !== null)) {
+    setStarterSince(showStarter ? generation : null)
     if (showStarter) setCreation('none')
   }
 
   if (state.status !== 'loading' && showStarter) {
     const createdElsewhere = state.status === 'ready' && creation === 'none'
-    return <StarterForm createdElsewhere={createdElsewhere} onCreation={setCreation} />
+    return <StarterForm createdElsewhere={createdElsewhere} onCreation={setCreation} actions={starterActions} />
   }
-  if (state.status === 'ready') return <PlanAndResults plan={state.plan} created={creation === 'created'} />
+  if (state.status === 'ready') {
+    return <PlanAndResults plan={state.plan} created={creation === 'created'} shownFor={shownFor} />
+  }
 
   return (
     <>
@@ -55,12 +81,16 @@ type Tab = 'plan' | 'results'
 // Side by side, both are plain parts of the page: neither is hidden, and there is no tab to name them.
 const BOTH_SHOWN = { hidden: false, inert: false, role: undefined, 'aria-labelledby': undefined, tabIndex: undefined }
 
-function PlanAndResults({ plan, created }: { plan: PlanDoc; created: boolean }) {
+type PlanAndResultsProps = { plan: PlanDoc; created: boolean; shownFor: RefObject<number> }
+
+function PlanAndResults({ plan, created, shownFor }: PlanAndResultsProps) {
   const outcome = useProjection(plan)
+  const generation = usePlanGeneration()
   const wide = useWide()
   const tall = useTall()
   const [tab, setTab] = useState<Tab>('results')
   const results = useRef<HTMLDivElement>(null)
+  const leftOver = useRef<LeftOverHandle>(null)
 
   function focusResults() {
     // From the top of the page, nothing lies over the verdict.
@@ -77,11 +107,29 @@ function PlanAndResults({ plan, created }: { plan: PlanDoc; created: boolean }) 
 
   // Flushed, so that the caller can focus something on that side right away.
   const showPlan = useCallback(() => flushSync(() => setTab('plan')), [])
+  const openLeftOver = useCallback(() => {
+    flushSync(() => setTab('results'))
+    leftOver.current?.open()
+  }, [])
 
   // Straight after the starter form, when the results are already the selected side.
   useEffect(() => {
     if (created) focusResults()
   }, [created])
+
+  const show = useRef(showResults)
+  useEffect(() => {
+    show.current = showResults
+  })
+
+  // Every replacement of the plan ends at the verdict, whichever screen it was started from.
+  useEffect(() => {
+    if (generation === shownFor.current) return
+    return onceNoDialogIsOpen(() => {
+      shownFor.current = generation
+      show.current()
+    })
+  }, [generation, shownFor])
 
   return (
     <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
@@ -106,11 +154,15 @@ function PlanAndResults({ plan, created }: { plan: PlanDoc; created: boolean }) 
           )}
         >
           <ShowPlan value={showPlan}>
-            <PlanPanel plan={plan} />
+            <OpenLeftOver value={openLeftOver}>
+              <PlanPanel key={generation} plan={plan} />
+            </OpenLeftOver>
           </ShowPlan>
         </TabsContent>
         <TabsContent value="results" keepMounted {...(wide && BOTH_SHOWN)}>
-          <ResultsPanel plan={plan} outcome={outcome} ref={results} />
+          <OpenLeftOver value={openLeftOver}>
+            <ResultsPanel plan={plan} outcome={outcome} ref={results} leftOverRef={leftOver} />
+          </OpenLeftOver>
         </TabsContent>
       </div>
     </Tabs>

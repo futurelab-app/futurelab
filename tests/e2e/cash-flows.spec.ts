@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
-import { storedRecords } from './database'
+import { CURRENT_DATABASE, storedRecords, writePlan } from './database'
 import { expect, test } from './fixtures'
+import { checkScreen } from './screens'
 import { answer, submit, type Answers } from './starter'
 
 // Born January 1960, living on $600,000 of savings.
@@ -18,7 +19,8 @@ const PASSED = 'Not counted: retirement is before the plan starts.'
 const NEVER = 'Never happens with your current retirement age.'
 const TODAYS = "In today's dollars (January 2027)."
 const AT_START = 'The amount in the month it starts.'
-const SPREAD = 'Spread evenly across 12 months.'
+const SPREAD = 'Spread evenly across 12 months'
+const PICK = 'Pick a month for a bonus, property tax or yearly insurance.'
 
 type StoredItem = Record<string, unknown> & { id: string; name: string }
 type StoredPlan = { members: { id: string }[]; incomes: StoredItem[]; expenses: StoredItem[] }
@@ -33,14 +35,15 @@ const planShown = (page: Page) =>
 async function showSide(page: Page, name: 'Plan' | 'Results') {
   await planShown(page)
   const tab = page.getByRole('tab', { name, exact: true })
-  if (await tab.count()) await tab.click()
+  // Asked of the window, because after a resize the tabs take a moment to appear.
+  if (page.viewportSize()!.width < 1024) await tab.click()
 }
 
 /** The verdict of the starting plan's shape: the money lasts, with this much left. */
 async function expectLeft(page: Page, amount: string) {
   await showSide(page, 'Results')
   await expect(sentence(page, 'Your money lasts until age 95.')).toBeVisible()
-  await expect(sentence(page, `About ${amount} would be left at age 95.`)).toBeVisible()
+  await expect(sentence(page, `About ${amount} in cash and investments would be left at age 95.`)).toBeVisible()
 }
 
 async function openPlan(page: Page, answers: Answers = SAVINGS) {
@@ -154,6 +157,7 @@ test('adds an income, which reaches the projection only on Save', async ({ page 
       growth: { kind: 'inflation' },
       start: { at: 'planStart' },
       end: { at: 'age', memberId, age: 70 },
+      payMonth: null,
     },
   ])
 })
@@ -182,12 +186,101 @@ test('starts a new income as a salary per month, from now until retirement', asy
 
   await income.field('Amount').fill('6000')
   await expect(income.field('Amount')).toHaveAccessibleDescription(`About $72,000 a year ${TODAYS}`)
+  await expect(income.field('When in the year')).toHaveCount(0)
   await income.field('Frequency').selectOption({ label: 'Per year' })
-  await expect(income.field('Frequency')).toHaveAccessibleDescription(SPREAD)
+  await expect(income.field('When in the year')).toHaveValue('')
+  await expect(income.field('When in the year')).toHaveAccessibleDescription(PICK)
+  await expect(income.field('When in the year').getByRole('option')).toHaveText([
+    SPREAD,
+    'In January',
+    'In February',
+    'In March',
+    'In April',
+    'In May',
+    'In June',
+    'In July',
+    'In August',
+    'In September',
+    'In October',
+    'In November',
+    'In December',
+  ])
   await expect(sentence(page, 'About $500 a month')).toBeVisible()
-  await income.field('Frequency').selectOption({ label: 'One time' })
-  await expect(income.field('Frequency')).not.toHaveAccessibleDescription(SPREAD)
+  await income.field('When in the year').selectOption({ label: 'In March' })
   await expect(income.form.getByText(/^About \$/)).toHaveCount(0)
+
+  // Another frequency hides the month, and coming back finds the choice again.
+  await income.field('Frequency').selectOption({ label: 'One time' })
+  await expect(income.field('When in the year')).toHaveCount(0)
+  await expect(income.form.getByText(/^About \$/)).toHaveCount(0)
+  await income.field('Frequency').selectOption({ label: 'Per year' })
+  await expect(income.field('When in the year')).toHaveValue('3')
+})
+
+/** One figure of a month's row, counting the columns after the month from 0. */
+const monthCell = (page: Page, month: string, column: number) =>
+  page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: month, exact: true }) })
+    .getByRole('cell')
+    .nth(column)
+
+const PAID = [
+  { title: 'Income', name: 'Yearly bonus', column: 1, otherMonths: '$0', paidMonth: '$12,000' },
+  // The starting plan already spends $2,000 a month.
+  { title: 'Expenses', name: 'Property tax', column: 2, otherMonths: '$2,000', paidMonth: '$14,000' },
+] as const
+
+for (const { title, name, column, otherMonths, paidMonth } of PAID) {
+  test(`shows an amount paid in March, under ${title}, in March alone`, async ({ page }) => {
+    // The offline notice fades in over the form, where a contrast check can catch it half faded. It does not fade
+    // for someone who asks for less motion.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openPlan(page)
+    const items = list(page, title)
+
+    // This person retires as the plan starts, so the income needs an end of its own.
+    if (title === 'Income') {
+      await fillPartTime(items)
+      await items.field('Name').fill(name)
+      await items.field('Amount').fill('12,000')
+    } else await fill(items, name, '12,000')
+    await items.field('Frequency').selectOption({ label: 'Per year' })
+    await items.field('When in the year').selectOption({ label: 'In March' })
+    await checkScreen(page)
+    await items.save()
+    await expect(items.row(name)).toContainText('$12,000 per year, paid in March')
+
+    await showSide(page, 'Results')
+    await page.getByRole('button', { name: /^2027/ }).click()
+    await expect(monthCell(page, 'Feb 2027', column)).toHaveText(otherMonths)
+    await expect(monthCell(page, 'Mar 2027', column)).toHaveText(paidMonth)
+    await expect(monthCell(page, 'Apr 2027', column)).toHaveText(otherMonths)
+
+    await page.reload()
+    await showSide(page, 'Plan')
+    await items.edit(name).click()
+    await expect(items.field('When in the year')).toHaveValue('3')
+  })
+}
+
+test('forgets the month of an amount that is no longer yearly', async ({ page }) => {
+  await openPlan(page)
+  const expenses = list(page, 'Expenses')
+  const stored = async () => (await storedPlan(page)).expenses.find(({ name }) => name === 'Insurance')!
+
+  await fill(expenses, 'Insurance', '1,200')
+  await expenses.field('Frequency').selectOption({ label: 'Per year' })
+  await expenses.field('When in the year').selectOption({ label: 'In September' })
+  await expenses.save()
+  expect((await stored()).payMonth).toBe(9)
+
+  await expenses.edit('Insurance').click()
+  await expenses.field('Frequency').selectOption({ label: 'Per month' })
+  await expenses.save()
+  expect((await stored()).payMonth).toBeNull()
+  await expect(expenses.row('Insurance')).toContainText('$1,200 per month')
+  await expect(expenses.row('Insurance')).not.toContainText('paid in')
 })
 
 test("changes the growth with the kind only until one is chosen, and says which month's dollars", async ({ page }) => {
@@ -212,6 +305,7 @@ test("changes the growth with the kind only until one is chosen, and says which 
 
   await grow('Custom rate')
   await expect(income.field('Amount')).toHaveAccessibleDescription(AT_START)
+  await expect(income.field('Growth rate per year')).toHaveAttribute('inputmode', 'text')
   await income.field('Growth rate per year').fill('31')
   await income.button('Save income').click()
   await expect(sentence(page, 'Enter a percentage from -10 to 30.')).toBeVisible()
@@ -612,4 +706,99 @@ test('chooses a start and an end by keyboard alone', async ({ browserName, page 
 
   await expect(expenses.form).toHaveCount(0)
   await expect(expenses.row('Boat')).toContainText('Now until age 80')
+})
+
+test('changes an expense whose start has passed, and refuses another past start', async ({ page }) => {
+  await openPlan(page)
+  const expenses = list(page, 'Expenses')
+  const plan = await storedPlan(page)
+  const start = { at: 'month', month: '2025-01' }
+  await writePlan(page, { ...plan, expenses: [{ ...plan.expenses[0]!, start }] }, CURRENT_DATABASE)
+  await page.reload()
+  await showSide(page, 'Plan')
+  await expect(expenses.row('Living expenses')).toContainText('From January 2025 until the end of the plan')
+
+  await expenses.edit('Living expenses').click()
+  await expenses.field('Name').fill('Household')
+  await expenses.save()
+  await expect(expenses.row('Household')).toContainText('From January 2025 until the end of the plan')
+  expect((await storedPlan(page)).expenses[0]).toMatchObject({ name: 'Household', start })
+
+  await expenses.edit('Household').click()
+  await expenses.button('From January 2025 until the end of the plan').click()
+  await expenses.group('Start').getByLabel('Month', { exact: true }).selectOption({ label: 'February' })
+  await expenses.button('Save expense').click()
+  await expect(sentence(page, 'Choose January 2027 or later.')).toBeVisible()
+  expect((await storedPlan(page)).expenses[0]).toMatchObject({ start })
+})
+
+test('says when a yearly amount never reaches the month it is paid in', async ({ page }) => {
+  await openPlan(page)
+  const expenses = list(page, 'Expenses')
+
+  // April to December 2027 holds no March.
+  await fill(expenses, 'Insurance', '1,200')
+  await expenses.field('Frequency').selectOption({ label: 'Per year' })
+  await expenses.field('When in the year').selectOption({ label: 'In March' })
+  await expenses.button('Now to the end of the plan').click()
+  await expenses.choose('Start', 'On a date')
+  await expenses.group('Start').getByLabel('Month', { exact: true }).selectOption({ label: 'April' })
+  await expenses.group('Start').getByLabel('Year', { exact: true }).fill('2027')
+  await expenses.choose('End', 'On a date')
+  await expenses.group('End').getByLabel('Month', { exact: true }).selectOption({ label: 'December' })
+  await expenses.group('End').getByLabel('Year', { exact: true }).fill('2027')
+  await expenses.save()
+
+  await expect(expenses.row('Insurance')).toContainText('Never happens: its month is outside these dates.')
+})
+
+test('says which savings stop with a deleted salary, and counts none of them afterwards', async ({ page }) => {
+  // Born January 1990, saving 10% of a salary that runs for decades.
+  await openPlan(page, { ...SAVINGS, birthYear: '1990', income: '120,000' })
+  const accounts = page.getByRole('region', { name: 'Accounts' })
+  const account = accounts.locator('form')
+  await accounts.getByRole('button', { name: 'Add account' }).click()
+  await account.getByLabel('Type', { exact: true }).selectOption({ label: '401(k)' })
+  await account.getByLabel('Balance', { exact: true }).fill('10,000')
+  await account.getByRole('radio', { name: 'A percent of salary', exact: true }).click()
+  await account.getByLabel('Percent of Salary', { exact: true }).fill('10')
+  await account.getByRole('button', { name: 'Save account' }).click()
+  await expect(account).toHaveCount(0)
+
+  const saved = page.getByRole('columnheader', { name: 'You saved', exact: true })
+  await showSide(page, 'Results')
+  await expect(saved).toBeVisible()
+  await showSide(page, 'Plan')
+
+  const income = list(page, 'Income')
+  await income.edit('Salary').click()
+  await income.button('Delete income').click()
+  const asked = page.getByRole('alertdialog', { name: 'Delete Salary?' })
+  await expect(asked).toContainText(
+    "Savings that stop with Salary will no longer be counted: 401(k). The projection updates right away. This can't be undone.",
+  )
+  await checkScreen(page)
+  await asked.getByRole('button', { name: 'Delete income', exact: true }).click()
+  await expect(income.form).toHaveCount(0)
+
+  await expect(accounts.getByText('Not counted: choose the income again.', { exact: true })).toBeVisible()
+  await showSide(page, 'Results')
+  await expect(page.getByRole('columnheader', { name: 'Spending', exact: true })).toBeVisible()
+  await expect(saved).toHaveCount(0)
+
+  // The saving is kept, and waits for a salary.
+  await showSide(page, 'Plan')
+  await accounts.getByRole('button', { name: 'Edit 401(k)', exact: true }).click()
+  await expect(account.getByText('Add a salary under Income first.', { exact: true })).toBeVisible()
+  await account.getByLabel('Name', { exact: true }).fill('Work plan')
+  await account.getByRole('button', { name: 'Save account' }).click()
+  await expect(account).toHaveCount(0)
+
+  await fill(income, 'New salary', '5,000')
+  await income.save()
+  await accounts.getByRole('button', { name: 'Edit Work plan', exact: true }).click()
+  await expect(account.getByLabel('Which salary', { exact: true })).toHaveValue('')
+  await account.getByLabel('Which salary', { exact: true }).selectOption({ label: 'New salary' })
+  await account.getByRole('button', { name: 'Save account' }).click()
+  await expect(accounts.getByText('You add 10% of salary', { exact: true })).toBeVisible()
 })

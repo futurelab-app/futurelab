@@ -16,7 +16,12 @@ export function Verdict({ view, mode }: { view: VerdictView; mode: DollarMode })
       <div className="flex min-w-0 flex-col gap-2 overflow-x-auto">
         <p className="text-display">{view.sentence}</p>
         <p>{view.support}</p>
-        {view.kind !== 'empty' && <p className="text-sm">Before tax · {DOLLARS[mode]}</p>}
+        {view.kind !== 'empty' && (
+          <div className="text-sm">
+            <p>Before tax · {DOLLARS[mode]}</p>
+            <p>Taxes will make this look worse.</p>
+          </div>
+        )}
       </div>
     </div>
   )
