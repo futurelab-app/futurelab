@@ -94,7 +94,7 @@ function BirthDate({ plan }: { plan: PlanDoc }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] items-start gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] items-start gap-4">
         <FormField
           id="birthMonth"
           label="Birth month"

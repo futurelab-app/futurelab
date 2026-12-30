@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <title>FutureLab timing check</title>
+    <link rel="icon" href="./icons/icon-192.png" />
+  </head>
+  <body>
+    <main>
+      <h1>Timing check</h1>
+      <p>This device calculates two made-up plans 50 times each. Nothing is read or stored.</p>
+      <table cellpadding="4">
+        <thead>
+          <tr>
+            <th scope="col">Plan</th>
+            <th scope="col">First run</th>
+            <th scope="col">Median</th>
+            <th scope="col">Worst</th>
+          </tr>
+        </thead>
+        <tbody id="times"></tbody>
+      </table>
+      <p id="outcome" role="status">Running…</p>
+      <p id="engine"></p>
+    </main>
+    <script type="module" src="/src/bench.ts"></script>
+  </body>
+</html>

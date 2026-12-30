@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from 'cn'
 
 import { Button } from '@/shared/ui/button'
+import { nameFocusGuards } from '@/shared/ui/focusGuards'
 import { XIcon } from 'lucide-react'
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -46,6 +47,7 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Popup
+        ref={nameFocusGuards}
         data-slot="dialog-content"
         className={cn(
           'fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full -translate-x-1/2 -translate-y-1/2 flex-col gap-8 overflow-y-auto overscroll-contain bg-popover p-4 text-base wrap-anywhere text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none **:scroll-my-2 data-nested-dialog-open:brightness-50 sm:max-w-md sm:rounded-xl sm:p-6 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',

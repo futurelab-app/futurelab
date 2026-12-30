@@ -103,6 +103,13 @@ test('records a request to a sibling path on the same host', async ({ context, p
   await guard.expectAndClear('/another-project/data.json')
 })
 
+test('records a page error about a value that is not finite, when the app raised it', async ({ page, guard }) => {
+  await page.goto('./')
+
+  await page.evaluate(() => void setTimeout(() => document.elementsFromPoint(NaN, NaN)))
+  await guard.expectAndClear('non-finite')
+})
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 

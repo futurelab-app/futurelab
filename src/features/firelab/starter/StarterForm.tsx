@@ -122,7 +122,7 @@ function Amount({ control, name, label, helper }: AmountProps) {
 function AboutYou({ control }: FieldsProps) {
   return (
     <FieldGroup className="gap-4">
-      <div className="grid grid-cols-2 items-start gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] items-start gap-4">
         <BirthMonth control={control} />
         <WholeNumber control={control} name="birthYear" label="Birth year" />
       </div>
@@ -194,7 +194,7 @@ export function StarterForm({ onCreated }: { onCreated: () => void }) {
 
   return (
     <Card className="mx-auto mt-16 mb-16 max-w-120 gap-4 p-4 text-base sm:p-6">
-      <h2 className="text-display">Start with made-up numbers</h2>
+      <h2 className="text-display wrap-anywhere">Start with made-up numbers</h2>
       <p>Six answers are enough for a first projection. You can change everything later.</p>
       <form noValidate onSubmit={save} className="flex flex-col gap-4">
         {GROUPS.map(({ key, Fields }) => (

@@ -3,7 +3,7 @@ import { appendFileSync, cpSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { otherTab, storedRecords } from './database'
 import { expect, test } from './fixtures'
-import { createPlan } from './starter'
+import { answer, ANSWERS, createPlan } from './starter'
 import { startStaticServer, type StaticServer } from './staticServer'
 
 declare global {
@@ -564,4 +564,34 @@ test('keeps a focused field clear of the toast', async ({ page }) => {
 
   await expect.poll(() => above(field, toast(page, OFFLINE_READY))).toBe(true)
   expect(await sideways(page)).toBeLessThanOrEqual(0)
+})
+
+test('keeps a press on a button that the offline message arrives over', async ({ context, page }) => {
+  // The message comes with the finished offline copy, so the registration is held back until the button is down.
+  await context.addInitScript(() => {
+    const register = navigator.serviceWorker.register.bind(navigator.serviceWorker)
+    const held = new Promise<void>((resolve) => Object.assign(window, { goOffline: resolve }))
+    navigator.serviceWorker.register = (...args) => held.then(() => register(...args))
+  })
+  await page.setViewportSize({ width: 390, height: 660 })
+  await page.goto('./')
+  await answer(page, ANSWERS)
+  const button = page.getByRole('button', { name: 'Show my projection' })
+  await button.evaluate((element) => element.scrollIntoView({ block: 'end' }))
+  const box = (await button.boundingBox())!
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+
+  await page.evaluate(() => (window as unknown as { goOffline: () => void }).goOffline())
+  // The message lies over the point that is held.
+  await expect
+    .poll(async () => {
+      const over = await toast(page, OFFLINE_READY).boundingBox()
+      return !!over && over.y < point.y && point.y < over.y + over.height
+    })
+    .toBe(true)
+  await page.mouse.up()
+
+  await expect(page.getByRole('heading', { name: 'Assumptions', includeHidden: true })).toBeAttached()
 })

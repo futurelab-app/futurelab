@@ -25,8 +25,9 @@ export function AppShell({ above, children }: { above?: ReactNode; children: Rea
       <SettingsDialog />
     </header>
   )
+  // A landmark, so that moving by landmarks reaches the notice, the short verdict and the tabs.
   const sticky = (
-    <div key="sticky" ref={tall ? coverTop : null} className={cn('bg-card', tall && 'sticky top-0 z-10')}>
+    <aside key="sticky" ref={tall ? coverTop : null} className={cn('bg-card', tall && 'sticky top-0 z-10')}>
       <div className="flex items-start gap-1 px-4 py-2 text-sm sm:px-6 lg:px-8">
         <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <p>
@@ -34,7 +35,7 @@ export function AppShell({ above, children }: { above?: ReactNode; children: Rea
         </p>
       </div>
       <div ref={setSlot} />
-    </div>
+    </aside>
   )
 
   return (

@@ -243,3 +243,20 @@
     display: none;
   }
 }
+
+/* A press that began elsewhere goes through a block that arrived over it. Outside the layers, to win over utilities. */
+[data-pass-through],
+[data-pass-through] * {
+  pointer-events: none;
+}
+
+/* Nothing moves or fades for a person who asks for that. Base UI then closes at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    transition: none !important;
+    animation: none !important;
+  }
+}

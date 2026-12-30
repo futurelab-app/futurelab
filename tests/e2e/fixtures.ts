@@ -11,6 +11,12 @@ export type Guard = {
   expectAndClear(name: string): Promise<void>
 }
 
+// WebKit on macOS now and then hands a page a pointer event with no coordinates. Playwright's own check of what a click
+// hit then throws inside the page, and Playwright clicks again. Only that throw is let through: it comes from the script
+// Playwright puts into the page, which has no address, so nothing the app ran is in its stack.
+const fromPlaywrightsHitCheck = ({ message, stack = '' }: Error) =>
+  message === 'The provided value is non-finite' && stack.includes('at expectHitTarget (') && !stack.includes('://')
+
 export const test = base.extend<{ guard: Guard }>({
   guard: [
     async ({ context, baseURL }, use) => {
@@ -33,7 +39,11 @@ export const test = base.extend<{ guard: Guard }>({
           problems.push(`outside request: ${request.url()}`)
         }
       })
-      context.on('weberror', (error) => problems.push(`page error: ${error.error().message}`))
+      context.on('weberror', (weberror) => {
+        const error = weberror.error()
+        // The stack says whose code threw.
+        if (!fromPlaywrightsHitCheck(error)) problems.push(`page error: ${error.message}\n${error.stack}`)
+      })
       context.on('console', (message) => {
         if (message.type() === 'error') problems.push(`console error: ${message.text()}`)
       })

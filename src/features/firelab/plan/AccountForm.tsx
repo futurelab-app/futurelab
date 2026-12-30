@@ -1,3 +1,4 @@
+import { CircleAlert } from 'lucide-react'
 import { useController, useWatch } from 'react-hook-form'
 import { FEE_LIMITS, NAME_LIMIT, openingBalanceCents, RETURN_LIMITS, type Account, type PlanDoc } from '@/domain/plan'
 import { z } from '@/domain/zod'
@@ -108,7 +109,12 @@ function TypeChoice({ cashOnly }: { cashOnly: boolean }) {
           )
         })}
       </RadioGroup>
-      {error && <FieldError id="account-type-error">{error}</FieldError>}
+      {error && (
+        <FieldError id="account-type-error" className="flex items-start gap-1">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {error}
+        </FieldError>
+      )}
     </FieldSet>
   )
 }

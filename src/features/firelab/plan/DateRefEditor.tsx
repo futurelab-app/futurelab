@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, CircleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useController, useFormState, useWatch } from 'react-hook-form'
 import { toMonthIndex } from '@/domain/months'
@@ -72,7 +72,7 @@ function Choice({ id, labelledBy, options, value, errors, disabled, onChange }: 
         ))}
       </RadioGroup>
       {value.at === 'month' && (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] items-start gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] items-start gap-4">
           <FormField id={`${id}-month`} label="Month" error={errors?.month?.message} describedBy={rangeId}>
             {(ids) => (
               <NativeSelect
@@ -113,7 +113,12 @@ function Choice({ id, labelledBy, options, value, errors, disabled, onChange }: 
           )}
         </FormField>
       )}
-      {range && <FieldError id={rangeId}>{range}</FieldError>}
+      {range && (
+        <FieldError id={rangeId} className="flex items-start gap-1">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {range}
+        </FieldError>
+      )}
     </>
   )
 }

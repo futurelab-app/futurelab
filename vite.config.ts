@@ -68,7 +68,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), installable(), contentSecurityPolicy()],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.VITE_APP_VERSION ?? pkg.version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    // The timing page is a second entry. Nothing in the app links to it.
+    rolldownOptions: { input: { index: 'index.html', bench: 'bench.html' } },
+  },
   test: {
     projects: [
       { extends: true, test: { name: 'node', environment: 'node', include: ['tests/unit/**/*.test.ts'] } },

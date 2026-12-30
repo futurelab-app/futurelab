@@ -1,3 +1,4 @@
+import { CircleAlert } from 'lucide-react'
 import { applyUpdate, postponeUpdate, useUpdateState, type UpdateState } from '@/app/update/update'
 import { goToFirstDraft, useHasDraft } from '@/shared/drafts'
 import { Button } from '@/shared/ui/button'
@@ -65,7 +66,14 @@ export function UpdateBar() {
           className="pointer-events-auto border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-sm sm:px-6 lg:px-8"
         >
           <div className="mx-auto flex max-w-7xl flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p>{TEXT[shown]}</p>
+            {shown === 'failed' ? (
+              <p className="flex items-start gap-1">
+                <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+                {TEXT[shown]}
+              </p>
+            ) : (
+              <p>{TEXT[shown]}</p>
+            )}
             <div className="flex shrink-0 flex-wrap gap-2">
               <Actions shown={shown} />
             </div>

@@ -196,7 +196,9 @@ describe('the start and end editor', () => {
 
     await submit(user)
 
-    expect(await screen.findByText('Choose an age of 67 or older.')).toBeVisible()
+    const error = await screen.findByText('Choose an age of 67 or older.')
+    expect(error).toBeVisible()
+    expect(error.querySelector('svg')).not.toBeNull()
     await vi.waitFor(() => expect(field('End', 'Age')).toHaveFocus())
     expect(field('End', 'Age')).toHaveAccessibleDescription('Choose an age of 67 or older.')
 

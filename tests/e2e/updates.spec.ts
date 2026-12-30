@@ -265,6 +265,7 @@ test('says when the update does not finish, keeps working, and can try again', a
   await page.clock.fastForward(10_000)
 
   await expect(sentence(page, FAILED)).toBeVisible()
+  await expect(sentence(page, FAILED).locator('svg')).toHaveCount(1)
   await expect(sentence(page, RESULT)).toBeVisible()
   await expectVersion(page, OLD)
 
