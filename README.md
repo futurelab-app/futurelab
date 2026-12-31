@@ -2,7 +2,7 @@
 
 FutureLab is a planner for financial independence and retirement. You answer a few questions and it projects your money month by month.
 
-**Not ready for real data. Use made-up numbers.**
+What you enter is stored unencrypted in this browser on this device, so save a backup file after changes you would not want to type again. Results are before tax and are not financial or tax advice.
 
 It runs only in your browser and keeps what you enter on your device. There is no account and no server.
 

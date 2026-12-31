@@ -47,7 +47,21 @@ async function write(page: Page, table: 'plans' | 'versions', records: object[],
   )
 }
 
-export const writePlan = (page: Page, record: object, version: number) => write(page, 'plans', [record], version)
+/**
+ * Stores a plan as an earlier visit left it. It also stores the answer to the explanation of where the data lives, so
+ * that tests about other things do not meet that dialog, unless `explained` is false.
+ */
+export async function writePlan(page: Page, record: object, version: number, { explained = true } = {}) {
+  await write(page, 'plans', [record], version)
+  if (!explained) return
+  await page.evaluate(() => {
+    try {
+      localStorage.setItem('futurelab.dataExplained', 'yes')
+    } catch {
+      // A test that refuses storage then meets the app as that browser would.
+    }
+  })
+}
 
 /** Adds earlier versions to a database the app has already made. */
 export const writeVersions = (page: Page, versions: object[]) => write(page, 'versions', versions)

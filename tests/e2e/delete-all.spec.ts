@@ -39,7 +39,7 @@ const dialog = (page: Page) => page.getByRole('alertdialog', { name: TITLE })
 
 /** Saves a plan that cannot be opened, next to FutureLab's own key and data that only looks like it. */
 async function damage(page: Page) {
-  await writePlan(page, DAMAGED, CURRENT_DATABASE)
+  await writePlan(page, DAMAGED, CURRENT_DATABASE, { explained: false })
   await writeVersions(page, [{ savedAt: '2027-01-01T00:00:00.000Z', reason: 'restore', plan: savedPlan() }])
   await page.evaluate(
     async (keys) => {

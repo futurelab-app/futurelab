@@ -186,6 +186,23 @@ async function askToDelete(page: Page, context: BrowserContext, name: string, ki
   await expect(page.getByRole('alertdialog', { name: `Delete ${name}?` })).toBeVisible()
 }
 
+/** A plan from before the explanation of where data is kept, so that the explanation is shown over it. */
+async function openExplanation(page: Page, context: BrowserContext) {
+  const other = await otherTab(context)
+  await writePlan(other, everyKind(), CURRENT_DATABASE, { explained: false })
+  await other.close()
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
+  await page.goto('./')
+  await expect(page.getByRole('dialog', { name: 'Your data stays on this device', exact: true })).toBeVisible()
+  await grown(page)
+}
+
+async function openStartOverQuestion(page: Page, context: BrowserContext) {
+  await openExplanation(page, context)
+  await button(page, 'Start over').click()
+  await expect(page.getByRole('alertdialog', { name: 'Start over with real numbers?' })).toBeVisible()
+}
+
 const earlierVersions: PlanVersion[] = Array.from({ length: 10 }, (_, index) => {
   const plan = everyKind()
   const [cash, ...others] = plan.accounts
@@ -663,6 +680,18 @@ export const SCREENS: Screen[] = [
       await expect(sentence(page, 'Your plan has not been backed up yet.')).toBeVisible()
     },
   },
+  { name: 'the explanation of where data is kept', open: openExplanation },
+  { name: 'the question before starting over', open: openStartOverQuestion },
+  {
+    name: 'the first questions again, over a plan',
+    async open(page, context) {
+      await openStartOverQuestion(page, context)
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Start over', exact: true }).click()
+      await expect(sentence(page, 'Your current plan stays until you finish.')).toBeVisible()
+      await expect(question(page)).toHaveCount(0)
+      await expect(modal(page)).toHaveCount(0)
+    },
+  },
 ]
 
 /**
@@ -735,9 +764,14 @@ export async function checkScreen(page: Page) {
   // A message caught halfway through its fade has too little contrast.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.evaluate(() => document.fonts.ready)
+  // A control scrolled partly under the bar that stays in view would be called too small to press, so the bar is left
+  // at its own place for the length of the scan.
+  const stays = page.locator('aside')
+  await stays.evaluateAll((bars) => bars.forEach((bar) => ((bar as HTMLElement).style.position = 'static')))
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()
+  await stays.evaluateAll((bars) => bars.forEach((bar) => ((bar as HTMLElement).style.position = '')))
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual(
     [],
   )

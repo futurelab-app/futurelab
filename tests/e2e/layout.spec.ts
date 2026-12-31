@@ -14,7 +14,6 @@ const compact = (page: Page) => page.getByRole('button', { name: COMPACT, exact:
 const skipLink = (page: Page) => page.getByRole('button', { name: SKIP, exact: true })
 const verdict = (page: Page) => page.getByText(RESULT, { exact: true })
 const aboutYou = (page: Page) => page.getByRole('heading', { level: 2, name: 'About you', exact: true })
-const notice = (page: Page) => page.getByText('Not ready for real data. Use made-up numbers.')
 const focused = (page: Page) => page.locator(':focus')
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -235,28 +234,27 @@ test('fits 320px with property and debts, which the verdict names as left out', 
   await checkScreen(page)
 })
 
-test('keeps the notice, the compact verdict and the tabs in view while the page scrolls', async ({ page }) => {
+test('keeps the compact verdict and the tabs in view while the page scrolls', async ({ page }) => {
   await openPlan(page, 393, 700)
   await lengthen(page)
 
   await page.evaluate(() => window.scrollTo(0, 800))
 
-  await expect(notice(page)).toBeInViewport({ ratio: 1 })
   await expect(compact(page)).toBeInViewport({ ratio: 1 })
   await expect(tab(page, 'Plan')).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('heading', { level: 1 })).not.toBeInViewport()
 })
 
-test('keeps the notice and the plan side in view on a wide screen', async ({ page }) => {
+test('keeps the plan side in view on a wide screen, with nothing over it', async ({ page }) => {
   await openPlan(page, 1280, 720)
   await lengthen(page)
 
   await page.evaluate(() => window.scrollTo(0, 800))
 
-  await expect(notice(page)).toBeInViewport({ ratio: 1 })
   await expect(aboutYou(page)).toBeInViewport({ ratio: 1 })
-  const banner = await box(notice(page))
-  expect((await box(aboutYou(page))).y).toBeGreaterThan(banner.y + banner.height)
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+  // The space the plan side keeps from the top of the window.
+  expect((await box(aboutYou(page))).y).toBeGreaterThanOrEqual(16)
 })
 
 for (const width of [393, 1280]) {
@@ -266,7 +264,6 @@ for (const width of [393, 1280]) {
 
     await page.evaluate(() => window.scrollTo(0, 800))
 
-    await expect(notice(page)).not.toBeInViewport()
     await expect(page.getByText('About you')).not.toBeInViewport()
     if (width < 1024) await expect(compact(page)).not.toBeInViewport()
   })
@@ -302,12 +299,15 @@ const addFields = (page: Page) =>
     }
   })
 
-/** The space between the lowest edge of what stays at the top and the highest edge of the field. */
-async function clearance(page: Page, field: Locator) {
-  const block = (await page.getByRole('tablist').count()) ? page.getByRole('tablist') : notice(page)
-  const top = await box(block)
-  return (await box(field)).y - top.y - top.height
+/** Where what stays at the top ends. A wide screen has nothing there, so it is the top of the window. */
+async function coveredTo(page: Page) {
+  if (!(await page.getByRole('tablist').count())) return 0
+  const tabs = await box(page.getByRole('tablist'))
+  return tabs.y + tabs.height
 }
+
+/** The space between what stays at the top and the highest edge of the field. */
+const clearance = async (page: Page, field: Locator) => (await box(field)).y - (await coveredTo(page))
 
 for (const width of [320, 1280]) {
   test(`never hides a focused field behind what stays on screen, ${width}px wide`, async ({ page, browserName }) => {
@@ -364,7 +364,6 @@ for (const width of [320, 1280]) {
   test(`keeps the label of a focused field in view too, ${width}px wide`, async ({ page, browserName }) => {
     await openPlan(page, width, 700)
     if (width < 1024) await tab(page, 'Plan').click()
-    const block = width < 1024 ? page.getByRole('tablist') : notice(page)
 
     for (let height = 480; height <= 900; height += 140) {
       await page.setViewportSize({ width, height })
@@ -399,12 +398,7 @@ for (const width of [320, 1280]) {
           await goToField()
 
           await expect(field).toBeFocused()
-          await expect
-            .poll(async () => {
-              const above = await box(block)
-              return (await box(label)).y - above.y - above.height
-            })
-            .toBeGreaterThanOrEqual(0)
+          await expect.poll(async () => (await box(label)).y - (await coveredTo(page))).toBeGreaterThanOrEqual(0)
           await expect(label).toBeInViewport({ ratio: 1 })
         }
       }

@@ -458,7 +458,12 @@ test.describe('deleting everything', () => {
     await button(page, 'Close').click()
     await createPlan(page)
     await button(page, 'Future dollars').click()
-    expect((await ownKeys(page)).sort()).toEqual(['futurelab.backupClock', 'futurelab.dollarMode', 'futurelab.theme'])
+    expect((await ownKeys(page)).sort()).toEqual([
+      'futurelab.backupClock',
+      'futurelab.dataExplained',
+      'futurelab.dollarMode',
+      'futurelab.theme',
+    ])
 
     await deleteFromSettings(page)
 

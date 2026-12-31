@@ -325,15 +325,11 @@ test('a filled starter form holds the update back, and "Go to the change" return
 
         await expect(spending(page)).toBeFocused()
         await expect(spending(page)).toBeInViewport({ ratio: 1 })
-        // Clear of the bar below it and of the notice that stays above it.
+        // Clear of the bar below it and of the top of the window.
         await expect
           .poll(async () => {
             const field = (await spending(page).boundingBox())!
-            const above = (await sentence(page, 'Not ready for real data. Use made-up numbers.').boundingBox())!
-            return Math.min(
-              (await bar(page).boundingBox())!.y - field.y - field.height,
-              field.y - above.y - above.height,
-            )
+            return Math.min((await bar(page).boundingBox())!.y - field.y - field.height, field.y)
           })
           .toBeGreaterThanOrEqual(0)
       }

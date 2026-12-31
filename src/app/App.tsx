@@ -6,6 +6,8 @@ import { BackupReminder } from '@/app/backup/BackupReminder'
 import { RestoreButton } from '@/app/backup/RestoreButton'
 import { RestoreDialog } from '@/app/backup/RestoreDialog'
 import { OpenVersionsButton, RecoverDialog } from '@/app/backup/VersionsSection'
+import { DataDialog } from '@/app/DataDialog'
+import { markDataExplained } from '@/app/dataExplained'
 import { NoticeLine } from '@/app/NoticeLine'
 import { StorageNotice } from '@/app/storage/StorageNotice'
 import { StorageScreen } from '@/app/storage/StorageScreen'
@@ -25,7 +27,10 @@ const starterActions = (
     <OpenVersionsButton />
   </>
 )
-const router = createHashRouter([{ path: '*', element: <FirelabPage starterActions={starterActions} /> }])
+const page = (
+  <FirelabPage starterActions={starterActions} explanation={<DataDialog />} onExplained={markDataExplained} />
+)
+const router = createHashRouter([{ path: '*', element: page }])
 
 const useStorageState = () => useSyncExternalStore(subscribeStorageState, getStorageState)
 

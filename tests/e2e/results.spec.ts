@@ -403,20 +403,14 @@ const uncovered = (button: Locator) =>
     ].every(([x, y]) => element.contains(document.elementFromPoint(x!, y!)))
   })
 
-for (const { title, width, height, fixed, banner } of [
-  { title: 'in the region with a fixed header', width: 1280, height: 720, fixed: true, banner: true },
-  // The banner's own margin would otherwise make up for a header that had none.
-  { title: 'in that region with no banner over the window', width: 1280, height: 720, fixed: true, banner: false },
-  { title: 'on a phone', width: 393, height: 700, fixed: false, banner: true },
+for (const { title, width, height, fixed } of [
+  { title: 'in the region with a fixed header', width: 1280, height: 720, fixed: true },
+  { title: 'on a phone', width: 393, height: 700, fixed: false },
 ]) {
   for (const across of ['start', 'end'] as const) {
     test(`never hides a focused year, ${title}, scrolled to the ${across}`, async ({ page, browserName }) => {
       await page.setViewportSize({ width, height })
       await create(page)
-      if (!banner) {
-        await expect(region(page)).toBeVisible()
-        await page.evaluate(() => document.documentElement.style.setProperty('--covered-top', '0px'))
-      }
       // The block that stays on screen above the table.
       const above = fixed ? region(page).getByRole('columnheader').first() : page.getByRole('tablist')
       const scrollAcross = () =>
@@ -552,29 +546,28 @@ test('turns the switch off and shows no table or notes when there are no results
   await expect(howCalculated(page)).toHaveCount(0)
 })
 
-for (const width of [393, 1280]) {
-  test(`scrolls the table under the banner, never over it, ${width}px wide`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 700 })
-    await create(page)
-    // Room below the table, so that the page can scroll a row all the way up.
-    await howCalculated(page).click()
+// Only a narrow screen keeps anything at the top of the window.
+test('scrolls the table under the verdict and the tabs, never over them', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 700 })
+  await create(page)
+  // Room below the table, so that the page can scroll a row all the way up.
+  await howCalculated(page).click()
 
-    for (const part of [region(page).getByRole('columnheader').first(), yearButton(page, 2030)]) {
-      // The middle of the part is brought under the banner, which stays at the top of the window.
-      await part.evaluate((element) => {
-        const { top, height } = element.getBoundingClientRect()
-        window.scrollBy(0, top + height / 2 - 10)
-      })
+  for (const part of [region(page).getByRole('columnheader').first(), yearButton(page, 2030)]) {
+    // The middle of the part is brought under the verdict and the tabs, which stay at the top of the window.
+    await part.evaluate((element) => {
+      const { top, height } = element.getBoundingClientRect()
+      window.scrollBy(0, top + height / 2 - 10)
+    })
 
-      await expect
-        .poll(() =>
-          part.evaluate((element) => {
-            const { left, width, top, height } = element.getBoundingClientRect()
-            const hit = document.elementFromPoint(left + width / 2, top + height / 2)
-            return top + height / 2 < 20 && !element.closest('[role="region"]')!.contains(hit)
-          }),
-        )
-        .toBe(true)
-    }
-  })
-}
+    await expect
+      .poll(() =>
+        part.evaluate((element) => {
+          const { left, width, top, height } = element.getBoundingClientRect()
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+          return top + height / 2 < 20 && !element.closest('[role="region"]')!.contains(hit)
+        }),
+      )
+      .toBe(true)
+  }
+})

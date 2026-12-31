@@ -30,9 +30,13 @@ export function currentMonth(): number {
   return monthIndex(now.getFullYear(), now.getMonth() + 1)
 }
 
+/** The plan that the answers make this month. */
+export const planFromAnswers = (answers: StarterAnswers): PlanDoc =>
+  createStarterPlan(answers, toMonthKey(currentMonth()), () => crypto.randomUUID())
+
 export async function createPlanFromAnswers(answers: StarterAnswers): Promise<{ ok: boolean }> {
   try {
-    await createPlan(createStarterPlan(answers, toMonthKey(currentMonth()), () => crypto.randomUUID()))
+    await createPlan(planFromAnswers(answers))
     return { ok: true }
   } catch {
     return { ok: false }

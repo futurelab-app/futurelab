@@ -16,6 +16,7 @@ import { ResultsPanel, ResultsSkeleton } from './results/ResultsPanel'
 import { usePlanGeneration } from './services/planEditor'
 import { usePlan, useProjection } from './services/planning'
 import { StarterForm, type Creation } from './starter/StarterForm'
+import { stopStartingOver, useStartingOver } from './startOver'
 
 /** Runs `then` once no dialog is on screen, which would otherwise keep the focus. Returns a way to give up. */
 function onceNoDialogIsOpen(then: () => void): () => void {
@@ -35,8 +36,17 @@ function onceNoDialogIsOpen(then: () => void): () => void {
   }
 }
 
-export function FirelabPage({ starterActions }: { starterActions?: ReactNode }) {
+type Props = {
+  starterActions?: ReactNode
+  /** Shown with a plan whose owner has not been through the first questions in this visit. */
+  explanation?: ReactNode
+  /** The first questions have been left for a plan, and the facts about the data were above them. */
+  onExplained?(): void
+}
+
+export function FirelabPage({ starterActions, explanation, onExplained }: Props) {
   const state = usePlan()
+  const startingOver = useStartingOver()
   const hasDraft = useHasDraft()
   const generation = usePlanGeneration()
   // The replacement that the results were last shown for.
@@ -44,6 +54,9 @@ export function FirelabPage({ starterActions }: { starterActions?: ReactNode }) 
   // The generation the starter form came on screen in, or null while it is not there.
   const [starterSince, setStarterSince] = useState<number | null>(null)
   const [creation, setCreation] = useState<Creation>('none')
+  const [formWasShown, setFormWasShown] = useState(false)
+  // Whether the person left the first questions to keep the plan they had.
+  const [kept, setKept] = useState(false)
 
   // Once, on the starter form too: a first visit can go offline before there is a plan to draw.
   useEffect(() => preloadChart(), [])
@@ -55,12 +68,39 @@ export function FirelabPage({ starterActions }: { starterActions?: ReactNode }) 
     if (showStarter) setCreation('none')
   }
 
+  const replaceable = !showStarter && startingOver && state.status === 'ready' ? state.plan : null
+  const formShown = replaceable !== null || (showStarter && state.status !== 'loading')
+  if (formShown && !formWasShown) setFormWasShown(true)
+  const leftForm = formWasShown && !formShown && state.status === 'ready'
+
+  useEffect(() => {
+    if (leftForm) onExplained?.()
+  }, [leftForm, onExplained])
+
+  // With the data deleted there is no plan to start over from, and the next one must not open under the questions.
+  useEffect(() => {
+    if (state.status === 'none') stopStartingOver()
+  }, [state.status])
+
+  function keepPlan() {
+    setKept(true)
+    stopStartingOver()
+  }
+
   if (state.status !== 'loading' && showStarter) {
     const createdElsewhere = state.status === 'ready' && creation === 'none'
-    return <StarterForm createdElsewhere={createdElsewhere} onCreation={setCreation} actions={starterActions} />
+    return (
+      <StarterForm key="first" createdElsewhere={createdElsewhere} onCreation={setCreation} actions={starterActions} />
+    )
   }
+  if (replaceable) return <StarterForm key="over" over={{ plan: replaceable, onKeep: keepPlan }} />
   if (state.status === 'ready') {
-    return <PlanAndResults plan={state.plan} created={creation === 'created'} shownFor={shownFor} />
+    return (
+      <>
+        <PlanAndResults plan={state.plan} created={creation === 'created' || kept} shownFor={shownFor} />
+        {!formWasShown && explanation}
+      </>
+    )
   }
 
   return (
@@ -112,7 +152,7 @@ function PlanAndResults({ plan, created, shownFor }: PlanAndResultsProps) {
     leftOver.current?.open()
   }, [])
 
-  // Straight after the starter form, when the results are already the selected side.
+  // Straight after the first questions, when the results are already the selected side.
   useEffect(() => {
     if (created) focusResults()
   }, [created])

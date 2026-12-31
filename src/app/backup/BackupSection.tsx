@@ -22,7 +22,7 @@ function SaveButton({ busy, disabled, onClick, children }: SaveButtonProps) {
   )
 }
 
-function SaveReport({ state }: { state: SaveState<string> }) {
+export function SaveReport({ state }: { state: SaveState<string> }) {
   return (
     <>
       {/* Present before it has text, so that the text is announced. */}

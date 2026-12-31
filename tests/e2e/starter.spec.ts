@@ -50,7 +50,7 @@ async function storedPlans(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-01-15T12:00:00'))
   await page.goto('./')
-  await expect(page.getByRole('heading', { name: 'Start with made-up numbers' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Start your plan' })).toBeVisible()
 })
 
 test('says where the data lives before the first question, also on the narrowest screen', async ({ page }) => {
@@ -94,9 +94,8 @@ test('starts blank, and a blank submit stores nothing and names every missing an
   expect(await storedPlans(page)).toEqual([])
 })
 
-test('keeps the label of the first wrong answer in view, below the notice', async ({ page }) => {
+test('keeps the label of the first wrong answer in view', async ({ page }) => {
   const { width } = page.viewportSize()!
-  const notice = page.getByText('Not ready for real data. Use made-up numbers.')
 
   // Where the field lands depends on the fonts and the window, so one height proves little.
   for (const height of [480, 560, 660, 760, 880]) {
@@ -105,13 +104,6 @@ test('keeps the label of the first wrong answer in view, below the notice', asyn
     await submit(page)
 
     await expect(field(page, 'Birth month')).toBeFocused()
-    await expect
-      .poll(async () => {
-        const label = (await page.locator('label[for="birthMonth"]').boundingBox())!
-        const above = (await notice.boundingBox())!
-        return label.y - above.y - above.height
-      })
-      .toBeGreaterThanOrEqual(0)
     await expect(page.locator('label[for="birthMonth"]')).toBeInViewport({ ratio: 1 })
   }
 })

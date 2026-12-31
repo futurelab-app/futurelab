@@ -682,7 +682,7 @@ test('scrolls a list of 30 accounts, and stays usable after a delete at the end'
   expect(scrolled.panel > 0).toBe(wide)
   expect(scrolled.page > 0).toBe(!wide)
 
-  // Focus is never left behind the notice or the tabs, which lie over the top of a narrow screen.
+  // Focus is never left behind the verdict or the tabs, which lie over the top of a narrow screen.
   const uncovered = (target: Locator) =>
     target.evaluate((element) => {
       const { x, y, width, height } = element.getBoundingClientRect()

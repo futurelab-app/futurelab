@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { resetBackupRecord } from '@/app/backup/backupRecord'
+import { resetDataExplained } from '@/app/dataExplained'
 import { resetTheme } from '@/app/settings/theme'
 import { deleteAllData } from '@/data/deleteAll'
 import { resetDollarMode } from '@/features/firelab/viewStore'
@@ -34,6 +35,7 @@ export function DeleteAllData({ onPending, onDeleted }: Props) {
     resetTheme()
     resetDollarMode()
     resetBackupRecord()
+    resetDataExplained()
     dismissNotice()
     showToast('deleted', 'All FutureLab data was deleted.')
     onDeleted?.()

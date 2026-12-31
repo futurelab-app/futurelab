@@ -67,7 +67,6 @@ test('says that storage cannot be opened, and a retry works once it can', async 
 
   await expect(heading(page, UNAVAILABLE)).toBeVisible()
   await expect(sentence(page, UNAVAILABLE_BODY)).toBeVisible()
-  await expect(sentence(page, 'Not ready for real data. Use made-up numbers.')).toBeVisible()
   await expectNoPlanPage(page)
 
   const details = sentence(page, 'SecurityError')

@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useController, useForm, type Control } from 'react-hook-form'
 import { ageAt, monthIndex, toMonthKey } from '@/domain/months'
-import { birthYearLimits, isStartingAge, MAX_RETIREMENT_AGE, MIN_RETIREMENT_AGE } from '@/domain/plan'
+import { birthYearLimits, isStartingAge, MAX_RETIREMENT_AGE, MIN_RETIREMENT_AGE, type PlanDoc } from '@/domain/plan'
 import { z } from '@/domain/zod'
 import { AboutYourData } from '@/shared/AboutYourData'
+import { ConfirmDialog } from '@/shared/ConfirmDialog'
 import { useDraft } from '@/shared/drafts'
 import { ErrorNotice } from '@/shared/ErrorNotice'
 import { birthYearError, moneyError, wholeAgeError } from '@/shared/inputs/errorText'
@@ -18,8 +19,9 @@ import { Card } from '@/shared/ui/card'
 import { FieldGroup } from '@/shared/ui/field'
 import { Input } from '@/shared/ui/input'
 import { NativeSelect } from '@/shared/ui/native-select'
-import { useReadOnly } from '../services/planEditor'
-import { createPlanFromAnswers, currentMonth } from '../services/planning'
+import { replaceCurrentPlan, useReadOnly } from '../services/planEditor'
+import { createPlanFromAnswers, currentMonth, planFromAnswers } from '../services/planning'
+import { announceReplacement, HELD, heldBack } from '../services/replacement'
 
 const money = (label: string) =>
   z.string().transform((text, context) => {
@@ -174,16 +176,36 @@ const GROUPS = [
 
 type Props = {
   /** Another tab created a plan while this form was being filled. */
-  createdElsewhere: boolean
-  onCreation(state: Creation): void
+  createdElsewhere?: boolean
+  onCreation?(state: Creation): void
   /** Other ways to begin, shown under the form. */
   actions?: ReactNode
+  /** Set when the questions are open over a plan, which stays until they are finished. */
+  over?: { plan: PlanDoc; onKeep(): void }
 }
 
-export function StarterForm({ createdElsewhere, onCreation, actions }: Props) {
+const NOT_SAVED =
+  'Your plan was not saved. Free up device storage or check that site storage is allowed, then try again.'
+
+/** Why a press saved nothing. */
+type Problem = 'failed' | 'elsewhere' | 'conflict'
+
+const NOT_REPLACED: Record<Problem, string> = {
+  failed: 'Your plan was not replaced. Free up device storage, then try again. Your current plan is unchanged.',
+  elsewhere: HELD.elsewhere,
+  conflict: 'This plan changed in another tab. Your answers are still here.',
+}
+
+export function StarterForm({ createdElsewhere = false, onCreation, actions, over }: Props) {
   const locked = useReadOnly() || createdElsewhere
   const [schema] = useState(() => starterSchema(currentMonth()))
-  const [failed, setFailed] = useState(false)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  // The plan as it was when the questions opened over it, and as a refused replacement found it.
+  const [looked] = useState(over?.plan)
+  const [newer, setNewer] = useState<PlanDoc | null>(null)
+  const [discarding, setDiscarding] = useState(false)
+  const title = useRef<HTMLHeadingElement>(null)
+  const opened = !!over
   const {
     control,
     handleSubmit,
@@ -198,25 +220,58 @@ export function StarterForm({ createdElsewhere, onCreation, actions }: Props) {
     if (filled) setFocus(filled[0] as keyof Typed)
   })
 
-  const save = handleSubmit(async (values) => {
-    if (locked) return
-    setFailed(false)
-    onCreation('running')
-    const { ok } = await createPlanFromAnswers({
-      birthMonth: toMonthKey(monthIndex(Number(values.birthYear), Number(values.birthMonth))),
-      retirementAge: values.retirementAge,
-      cashCents: values.cash,
-      investmentCents: values.investments,
-      yearlyIncomeCents: values.income,
-      yearlySpendingCents: values.spending,
-    })
-    setFailed(!ok)
-    onCreation(ok ? 'created' : 'none')
+  // Opened from a dialog, which leaves nothing focused.
+  useEffect(() => {
+    if (!opened) return
+    window.scrollTo(0, 0)
+    title.current?.focus()
+  }, [opened])
+
+  const answers = (values: z.output<Schema>) => ({
+    birthMonth: toMonthKey(monthIndex(Number(values.birthYear), Number(values.birthMonth))),
+    retirementAge: values.retirementAge,
+    cashCents: values.cash,
+    investmentCents: values.investments,
+    yearlyIncomeCents: values.income,
+    yearlySpendingCents: values.spending,
   })
+
+  async function create(values: z.output<Schema>) {
+    onCreation?.('running')
+    const { ok } = await createPlanFromAnswers(answers(values))
+    setProblem(ok ? null : 'failed')
+    onCreation?.(ok ? 'created' : 'none')
+  }
+
+  async function replace(values: z.output<Schema>, previous: PlanDoc) {
+    // The answers typed here are what the person is choosing, so only another tab's entries hold it back.
+    if (await heldBack(true)) return setProblem('elsewhere')
+    const { id, revision } = previous
+    const options = { reason: 'startOver', expected: { id, revision } } as const
+    const result = await replaceCurrentPlan(planFromAnswers(answers(values)), options)
+    if (result.ok) {
+      const text = 'Your new plan is ready. The old one is kept under Earlier versions.'
+      return announceReplacement(previous, result.plan, { text, label: 'Undo' })
+    }
+    if (result.reason === 'conflict') setNewer(result.latest)
+    setProblem(result.reason === 'conflict' ? 'conflict' : 'failed')
+  }
+
+  /** With `latest`, the person has said to replace a version that they were told of. */
+  const submit = (latest?: PlanDoc) =>
+    handleSubmit(async (values) => {
+      if (locked) return
+      setProblem(null)
+      const previous = latest ?? looked
+      await (previous ? replace(values, previous) : create(values))
+    })
 
   return (
     <Card className="mx-auto mt-16 mb-16 max-w-120 gap-4 p-4 text-base sm:p-6">
-      <h2 className="text-display wrap-anywhere">Start with made-up numbers</h2>
+      <h2 ref={title} tabIndex={over ? -1 : undefined} className="text-display wrap-anywhere">
+        Start your plan
+      </h2>
+      {over && <p>Your current plan stays until you finish.</p>}
       <p>Six answers are enough for a first projection. You can change everything later.</p>
       {createdElsewhere && (
         <Alert>
@@ -230,22 +285,44 @@ export function StarterForm({ createdElsewhere, onCreation, actions }: Props) {
         </Alert>
       )}
       <AboutYourData level="h3" />
-      <form noValidate onSubmit={save} className="flex flex-col gap-4">
+      <form noValidate onSubmit={submit()} className="flex flex-col gap-4">
         <Locked value={locked}>
           {GROUPS.map(({ key, Fields }) => (
             <Fields key={key} control={control} />
           ))}
         </Locked>
-        {failed && !locked && (
-          <ErrorNotice>
-            Your plan was not saved. Free up device storage or check that site storage is allowed, then try again.
-          </ErrorNotice>
+        {problem && !locked && <ErrorNotice>{over ? NOT_REPLACED[problem] : NOT_SAVED}</ErrorNotice>}
+        {problem === 'conflict' && newer && !locked && (
+          <Button type="button" variant="outline" onClick={() => void submit(newer)()} disabled={isSubmitting}>
+            Replace the latest version
+          </Button>
         )}
         <Button type="submit" disabled={isSubmitting || locked}>
           {isSubmitting ? 'Creating your plan…' : 'Show my projection'}
         </Button>
+        {over && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => (isDirty ? setDiscarding(true) : over.onKeep())}
+            disabled={isSubmitting}
+          >
+            Keep my current plan
+          </Button>
+        )}
       </form>
-      {actions}
+      {!over && actions}
+      {over && (
+        <ConfirmDialog
+          open={discarding}
+          title="Discard your changes?"
+          body="What you typed in the first questions has not been saved."
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          onConfirm={over.onKeep}
+          onCancel={() => setDiscarding(false)}
+        />
+      )}
     </Card>
   )
 }

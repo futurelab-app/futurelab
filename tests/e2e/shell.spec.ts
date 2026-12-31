@@ -8,14 +8,14 @@ const DARK = 'rgb(20, 18, 24)'
 const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 const setStyleAttribute = (page: Page) => page.evaluate(() => document.body.setAttribute('style', 'color: red'))
 
-test('shows the wordmark and a notice that cannot be dismissed', async ({ page }) => {
+test('shows the wordmark and no warning about real data', async ({ page }) => {
   await page.goto('./')
 
   await expect(page.getByRole('heading', { level: 1, name: 'FutureLab' })).toBeVisible()
-  const notice = page.getByText('Not ready for real data. Use made-up numbers.')
-  await expect(notice).toBeVisible()
-  // Settings and the starter form's two buttons are the only ones, so nothing can dismiss the notice.
   await expect(page.getByRole('button')).toHaveText(['Settings', 'Show my projection', 'Restore a backup file'])
+  await expect(page.getByText(/not ready for real|made-up/i)).toHaveCount(0)
+  // With neither a verdict nor tabs to hold, nothing stays on screen.
+  await expect(page.getByRole('complementary')).toHaveCount(0)
 })
 
 test('puts the security policy first in the head', async ({ page }) => {
@@ -26,19 +26,13 @@ test('puts the security policy first in the head', async ({ page }) => {
   await expect(first).toHaveAttribute('content', /default-src 'none'; script-src 'self'; style-src 'self'/)
 })
 
-test('fits a 320px screen with the whole notice on two lines', async ({ page }) => {
+test('fits a 320px screen without scrolling sideways', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('./')
   await page.evaluate(() => document.fonts.ready)
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
-
-  const notice = await page.locator('p', { hasText: 'Not ready for real data.' }).evaluate((element) => ({
-    lines: Math.round(element.clientHeight / parseFloat(getComputedStyle(element).lineHeight)),
-    cutOff: element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight + 1,
-  }))
-  expect(notice).toEqual({ lines: 2, cutOff: false })
 })
 
 test('follows the system light and dark settings', async ({ page }) => {

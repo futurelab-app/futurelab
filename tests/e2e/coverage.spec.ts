@@ -49,17 +49,18 @@ const BACKUP_UNMADE = e2e('reminder', 'says that the data is unchanged when the 
 const NO_ORDER = e2e('savings-order', 'has no move buttons for one saving, and no section without savings or a choice')
 const FULL_LIST = unit('ItemForm.test.tsx', 'gives the limit of the ')
 const CARD_NOT_SAVED = e2e('leftover', 'keeps what was picked when it cannot be saved, and says so')
+const NOT_REPLACED = e2e('start-over', 'says that nothing was replaced when the write fails, and works on a second try')
 
 /** Every screen and part of the app, with each state the interface rules list for it. */
 const STATES: Record<string, Record<string, Test[]>> = {
-  'notice banner': {
-    overflow: [e2e('shell', 'fits a 320px screen with the whole notice on two lines'), FITS],
+  'verdict and tabs that stay in view': {
+    overflow: [e2e('layout', 'keeps the compact verdict and the tabs in view while the page scrolls'), FITS],
     'long text': [FITS],
   },
   'header and Settings button': {
     loading: [e2e('settings', 'opens while storage is still opening, with placeholders for the storage rows')],
     error: [e2e('settings', 'offers only theme and version when storage cannot be opened')],
-    overflow: [FITS],
+    overflow: [e2e('shell', 'fits a 320px screen without scrolling sideways'), FITS],
     'long text': [FITS],
   },
   'starter form': {
@@ -400,6 +401,22 @@ const STATES: Record<string, Record<string, Test[]>> = {
     ],
     error: [BACKUP_UNMADE, e2e('reminder', 'notes nothing when the sheet is closed')],
   },
+  'data explanation': {
+    error: [NOT_REPLACED, unit('startOver.test.ts', 'counts as given while storage cannot be read')],
+    'long text': [e2e('start-over', 'keeps the choices within reach at 320px with large text'), FITS],
+  },
+  'question before starting over': {
+    'long text': [FITS],
+  },
+  'first questions over a plan': {
+    empty: [e2e('start-over', 'opens the first questions on starting over, and writes nothing')],
+    error: [
+      NOT_REPLACED,
+      e2e('start-over', 'keeps the typed answers when another tab saved, and keeps that latest version'),
+      e2e('start-over', 'holds the replacement back while another tab has unsaved changes'),
+    ],
+    'long text': [FITS],
+  },
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -419,7 +436,7 @@ test('names a test for every state of every screen', () => {
     Object.entries(listed).map(([state, tests]) => ({ name: `${surface}, ${state}`, tests })),
   )
 
-  expect(states).toHaveLength(149)
+  expect(states).toHaveLength(155)
   expect(states.filter(({ tests }) => !tests.length).map(({ name }) => name)).toEqual([])
   const missing = states.flatMap(({ name, tests }) =>
     tests.filter(([file, title]) => !declares(file, title)).map(([file, title]) => `${name}: ${file} "${title}"`),
@@ -634,10 +651,9 @@ test(LAST_WORDS, async ({ page, context }) => {
 const UNFINISHED = /PortfolioLab|MarketLab|TaxLab|coming soon|not yet available|under construction/i
 
 for (const screen of SCREENS) {
-  test(`${screen.name} keeps the notice, marks its errors and names nothing unfinished`, async ({ page, context }) => {
+  test(`${screen.name} marks its errors and names nothing unfinished`, async ({ page, context }) => {
     await screen.open(page, context)
 
-    await expect(page.getByText('Not ready for real data. Use made-up numbers.')).toBeVisible()
     // An error is never told by color alone.
     const unmarked = await page.evaluate(() =>
       [...document.querySelectorAll('[data-slot="field-error"], p[role="alert"]')]
@@ -661,22 +677,10 @@ for (const screen of SCREENS) {
 }
 
 const PRESSABLE = 'button, [role="button"], [role="tab"], summary'
+/** What is hidden, or behind an open dialog. The dialog leaves areas that announce changes unhidden, so its own mark counts. */
+const OUT_OF_REACH = '[inert], [aria-hidden="true"], [data-base-ui-inert]'
 
-/** The buttons a person can press now, by name, leaving out the choice of a set that is already made. */
-const pressable = (page: Page) =>
-  page.evaluate((selector) => {
-    const usable = [...document.querySelectorAll(selector)].filter(
-      (button) =>
-        // Base UI's focus guards are buttons only to VoiceOver, and move focus on as soon as they get it.
-        !button.matches('[data-base-ui-focus-guard]') &&
-        !button.closest('[inert], [aria-hidden="true"]') &&
-        !button.matches(':disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-selected="true"]') &&
-        button.checkVisibility(),
-    )
-    return usable.map((button) => (button.getAttribute('aria-label') ?? button.textContent!).trim())
-  }, PRESSABLE)
-
-/** Waits until the page has stopped changing by itself, so that a late chart or message is not taken for an answer. */
+/** Waits until the page has stopped changing by itself, so that a late chart or message is not taken for an answer, or missed. */
 const settled = (page: Page) =>
   page.evaluate(
     () =>
@@ -694,17 +698,35 @@ const settled = (page: Page) =>
       }),
   )
 
+/** The buttons a person can press now, by name, leaving out the choice of a set that is already made. */
+async function pressable(page: Page): Promise<string[]> {
+  await settled(page)
+  return page.evaluate(
+    ([selector, outOfReach]) => {
+      const usable = [...document.querySelectorAll(selector!)].filter(
+        (button) =>
+          // Base UI's focus guards are buttons only to VoiceOver, and move focus on as soon as they get it.
+          !button.matches('[data-base-ui-focus-guard]') &&
+          !button.closest(outOfReach!) &&
+          !button.matches(':disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-selected="true"]') &&
+          button.checkVisibility(),
+      )
+      return usable.map((button) => (button.getAttribute('aria-label') ?? button.textContent!).trim())
+    },
+    [PRESSABLE, OUT_OF_REACH],
+  )
+}
+
 /** Presses the button of that name, and says whether anything came of it. */
 async function hasEffect(page: Page, name: string): Promise<boolean> {
   // With nothing focused, any move of the focus is the button's doing.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await settled(page)
   await page.evaluate(
-    ([selector, wanted]) => {
+    ([selector, outOfReach, wanted]) => {
       const button = [...document.querySelectorAll<HTMLElement>(selector!)].find(
         (each) =>
-          !each.closest('[inert], [aria-hidden="true"]') &&
-          (each.getAttribute('aria-label') ?? each.textContent!).trim() === wanted,
+          !each.closest(outOfReach!) && (each.getAttribute('aria-label') ?? each.textContent!).trim() === wanted,
       )!
       button.dataset.underTest = ''
       window.sameDocument = true
@@ -716,7 +738,7 @@ async function hasEffect(page: Page, name: string): Promise<boolean> {
         attributeFilter: ['aria-expanded', 'aria-pressed', 'aria-selected', 'open', 'data-theme', 'aria-invalid'],
       })
     },
-    [PRESSABLE, name],
+    [PRESSABLE, OUT_OF_REACH, name],
   )
   const button = page.locator('[data-under-test]')
   // The skip link is only on screen while it has focus.
@@ -734,7 +756,7 @@ async function hasEffect(page: Page, name: string): Promise<boolean> {
   const picker = () => (pickedFile = true)
   page.on('filechooser', picker)
   if (hidden) await button.press('Space')
-  else await button.click()
+  else await button.click({ timeout: 30_000 })
 
   return expect
     .poll(
@@ -783,30 +805,42 @@ async function emptyTab(context: BrowserContext) {
   return page
 }
 
-/** Enough parts, run at the same time, that each stays far inside its time. */
-const PARTS = 6
+/** Holds the buttons that most screens share. Its own part presses them, and the other parts leave them out. */
+const SHARED = SCREENS.find(({ name }) => name === 'the results of a plan that lasts')!
 
-/** The part that presses the button of this name. By the name alone, so that every part agrees. */
-const partOf = (key: string) => [...key].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % PARTS
+/** Parts for the other screens. Opening a screen takes most of the time, so each part opens only its own. */
+const PARTS = 4
 
-for (let part = 0; part < PARTS; part++) {
-  test(`every button on every screen does something, part ${part + 1} of ${PARTS}`, async ({ context }) => {
-    // It opens every screen, and a screen afresh for each button of its part.
+for (let part = 0; part <= PARTS; part++) {
+  const own =
+    part === 0 ? [SHARED] : SCREENS.filter((screen) => screen !== SHARED).filter((_, i) => i % PARTS === part - 1)
+
+  test(`every button on every screen does something, ${part === 0 ? 'the shared ones' : `part ${part} of ${PARTS}`}`, async ({
+    context,
+  }) => {
+    // It opens a screen afresh for each button.
     test.setTimeout(900_000)
     // Each name is pressed on the first screen that has it, and a reload or a retry again wherever it stands alone.
+    const keyOn = (screen: (typeof SCREENS)[number], name: string) =>
+      name === 'Reload' || name === 'Try again' ? `${screen.name}: ${name}` : name
     const seen = new Set<string>()
     const idle: string[] = []
 
-    for (const screen of SCREENS) {
+    if (part > 0) {
+      const page = await emptyTab(context)
+      await SHARED.open(page, context)
+      for (const name of await pressable(page)) seen.add(keyOn(SHARED, name))
+    }
+
+    for (const screen of own) {
       let page = await emptyTab(context)
       await screen.open(page, context)
       let untouched = true
 
       for (const name of new Set(await pressable(page))) {
-        const key = name === 'Reload' || name === 'Try again' ? `${screen.name}: ${name}` : name
+        const key = keyOn(screen, name)
         if (seen.has(key)) continue
         seen.add(key)
-        if (partOf(key) !== part) continue
 
         if (!untouched) {
           page = await emptyTab(context)
@@ -936,7 +970,12 @@ test('keeps plan values out of the address, the console and the browser key stor
     state: history.state,
     title: document.title,
   }))
-  expect(Object.keys(kept.local).sort()).toEqual(['futurelab.backupClock', 'futurelab.dollarMode', 'futurelab.theme'])
+  expect(Object.keys(kept.local).sort()).toEqual([
+    'futurelab.backupClock',
+    'futurelab.dataExplained',
+    'futurelab.dollarMode',
+    'futurelab.theme',
+  ])
   const everywhere = [...said, JSON.stringify(kept), JSON.stringify(await context.cookies())].join('\n')
   expect(values.filter((value) => everywhere.includes(value))).toEqual([])
 })
