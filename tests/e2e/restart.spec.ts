@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { Expense, PlanDoc } from '../../src/domain/plan'
 import type { PlanVersion } from '../../src/domain/planVersion'
-import { CURRENT_DATABASE, otherTab, storedRecords, storedVersions, writePlan } from './database'
+import { closeWithDraft, CURRENT_DATABASE, otherTab, storedRecords, storedVersions, writePlan } from './database'
 import { fullFinances, openStored } from './finances'
 import { expect, test } from './fixtures'
 import { checkScreen, showSide } from './screens'
@@ -347,7 +347,7 @@ test('holds back while another tab has unsaved changes, and keeps the entries', 
   await expect(dialog(page).getByRole('alert')).toHaveText(HELD_ELSEWHERE)
   await expect(field(page, 'Cash')).toHaveValue('12,000')
 
-  await second.close()
+  await closeWithDraft(second, page)
   await review(page)
   const third = await secondTab(page)
   await typeAnAccount(third)

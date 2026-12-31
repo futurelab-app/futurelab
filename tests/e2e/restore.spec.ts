@@ -4,6 +4,7 @@ import { BACKUP_LIMIT_BYTES, encodeBackup, readBackup, type Backup } from '../..
 import type { PlanDoc } from '../../src/domain/plan'
 import type { PlanVersion } from '../../src/domain/planVersion'
 import {
+  closeWithDraft,
   CURRENT_DATABASE,
   NEWER_FORMAT,
   otherTab,
@@ -654,7 +655,7 @@ test('checks for unsaved changes again when the replacing button is pressed', as
   await expect(button(page, 'Go to the change')).toHaveCount(0)
   expect(await everything(page)).toEqual(before)
 
-  await second.close()
+  await closeWithDraft(second, page)
   await button(page, 'Replace with the backup').click()
   await noDialog(page)
   await expect(sentence(page, RICHER_RESULT)).toBeVisible()

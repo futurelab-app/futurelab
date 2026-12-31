@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { CURRENT_DATABASE, storedRecords, writePlan } from './database'
+import { closeWithDraft, CURRENT_DATABASE, storedRecords, writePlan } from './database'
 import { expect, test as base } from './fixtures'
 import { createPlan, RESULT, savedPlan } from './starter'
 import { findNewVersion, startStaticServer, type StaticServer } from './staticServer'
@@ -399,7 +399,7 @@ test('a draft in another tab holds the update back until that tab closes', async
   await expect(spending(page)).toHaveValue('12,345')
   expect(await storedRecords(other)).toBe(before)
 
-  await page.close()
+  await closeWithDraft(page, other)
   await button(other, 'Check again').click()
 
   await expectVersion(other, NEW)

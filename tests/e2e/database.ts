@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 
 /** The version of the database the app opens. */
 export const CURRENT_DATABASE = 20
@@ -112,4 +112,17 @@ export function holdDatabase(page: Page, version: number): Promise<void> {
       }),
     version,
   )
+}
+
+/** How many tabs have unsaved changes. */
+export const tabsWithDrafts = (page: Page) =>
+  page.evaluate(
+    async () => (await navigator.locks.query()).held!.filter(({ name }) => name === 'futurelab-draft').length,
+  )
+
+/** Closes a tab that has unsaved changes, and waits until the tab that stays can see that they are gone. */
+export async function closeWithDraft(tab: Page, stays: Page) {
+  const before = await tabsWithDrafts(stays)
+  await tab.close()
+  await expect.poll(() => tabsWithDrafts(stays)).toBe(before - 1)
 }

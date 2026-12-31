@@ -7,6 +7,7 @@ import {
   NEWER_FORMAT,
   otherTab,
   storedRecords,
+  tabsWithDrafts,
   writePlan,
 } from './database'
 import { expect, test } from './fixtures'
@@ -206,6 +207,7 @@ test('asks before a typed value that is not saved yet is lost with the page, and
   await page.clock.install()
   await page.clock.pauseAt(new Date('2027-02-01T12:00:00'))
   await field(page, RETURN).fill('4')
+  await expect.poll(() => tabsWithDrafts(page)).toBe(1)
   await page.close({ runBeforeUnload: true })
 
   await expect.poll(() => asked).toBe(1)

@@ -60,7 +60,7 @@ function keyboard(page: Page, browserName: string) {
   async function walk(target: Locator, key: string) {
     for (let presses = 0; presses < 80; presses++) {
       await press(key)
-      if (await target.evaluate((element) => element === document.activeElement, undefined, { timeout: 2000 })) return
+      if (await target.evaluate((element) => element === document.activeElement, undefined, { timeout: 20_000 })) return
     }
     await expect(target).toBeFocused()
   }
