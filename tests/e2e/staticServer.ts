@@ -1,3 +1,4 @@
+import { expect, type Page } from '@playwright/test'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -79,4 +80,20 @@ export async function startStaticServer(directory: string): Promise<StaticServer
       }),
     start: () => listen(port),
   }
+}
+
+/**
+ * Publishes a new version, then does what returning to the tab does, until the browser has found it.
+ * A check the browser itself began when the page loaded can still answer with the old version.
+ */
+export async function findNewVersion(page: Page, publish: () => void) {
+  const registration = await page.evaluateHandle(async () => (await navigator.serviceWorker.getRegistration())!)
+  const old = await registration.evaluateHandle(({ active }) => active)
+  publish()
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const found = () =>
+      registration.evaluate((now, before) => !!now.installing || !!now.waiting || now.active !== before, old)
+    await expect.poll(found, { timeout: 2000 }).toBe(true)
+  }).toPass()
 }

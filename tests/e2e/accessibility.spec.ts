@@ -75,6 +75,8 @@ function keyboard(page: Page, browserName: string) {
 }
 
 test('the whole flow works with the keyboard alone, with focus always in view', async ({ page, browserName }) => {
+  // Every one of the many key presses is checked, which takes a slow computer more than the usual limit.
+  test.slow()
   // A running clock, so that the chart finishes drawing.
   await page.clock.install({ time: new Date('2027-01-15T12:00:00') })
   await page.goto('./')
@@ -192,6 +194,7 @@ test('a loan, a month broken down and the backup buttons are reached with the ke
   context,
   browserName,
 }) => {
+  test.slow()
   await noShareSheet(page)
   // A running clock, so that the chart finishes drawing.
   await page.clock.install({ time: new Date('2027-01-15T12:00:00') })

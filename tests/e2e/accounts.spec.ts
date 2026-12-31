@@ -725,6 +725,8 @@ test('adds and deletes an account by keyboard alone', async ({ browserName, page
   await expect(form(page)).toHaveCount(0)
   await expect(addButton(page)).toBeFocused()
 
+  // The row comes with the stored plan, a moment after the form has gone.
+  await expect(editButton(page, 'Bonds')).toBeVisible()
   await tabTo(editButton(page, 'Bonds'), back)
   await page.keyboard.press('Enter')
   await expect(typeSelect(page)).toBeFocused()

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { CURRENT_DATABASE, storedRecords, writePlan } from './database'
 import { expect, test as base } from './fixtures'
 import { createPlan, RESULT, savedPlan } from './starter'
-import { startStaticServer, type StaticServer } from './staticServer'
+import { findNewVersion, startStaticServer, type StaticServer } from './staticServer'
 
 const OLD = 'e2e-a'
 const NEW = 'e2e-b'
@@ -85,11 +85,8 @@ const expectTakenOver = (page: Page) =>
     )
     .toEqual(['none waiting', 'activated'])
 
-/** Publishes the second build, then does what returning to the tab does. */
-async function release(page: Page, server: StaticServer, builds: Builds) {
-  server.serve(builds.new)
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-}
+const release = (page: Page, server: StaticServer, builds: Builds) =>
+  findNewVersion(page, () => server.serve(builds.new))
 
 /**
  * Stores the same plan behind the app's back, so that a tab already showing the starter form keeps it.

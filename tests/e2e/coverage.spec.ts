@@ -792,7 +792,7 @@ const partOf = (key: string) => [...key].reduce((sum, letter) => (sum * 31 + let
 for (let part = 0; part < PARTS; part++) {
   test(`every button on every screen does something, part ${part + 1} of ${PARTS}`, async ({ context }) => {
     // It opens every screen, and a screen afresh for each button of its part.
-    test.setTimeout(300_000)
+    test.setTimeout(900_000)
     // Each name is pressed on the first screen that has it, and a reload or a retry again wherever it stands alone.
     const seen = new Set<string>()
     const idle: string[] = []

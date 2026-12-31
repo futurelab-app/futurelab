@@ -5,7 +5,7 @@ import { otherTab, storedRecords } from './database'
 import { expect, test } from './fixtures'
 import { DATA_FACTS } from '../../src/shared/dataFacts'
 import { answer, ANSWERS, createPlan } from './starter'
-import { startStaticServer, type StaticServer } from './staticServer'
+import { findNewVersion, startStaticServer, type StaticServer } from './staticServer'
 
 declare global {
   interface Window {
@@ -349,8 +349,7 @@ test.describe('with a new version waiting', () => {
         await page.reload()
         await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
         await first?.()
-        server.serve('new')
-        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        await findNewVersion(page, () => server.serve('new'))
         const bar = page.getByRole('region', { name: 'App update' })
         await expect(bar).toBeVisible()
         return bar

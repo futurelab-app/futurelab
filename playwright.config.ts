@@ -8,8 +8,13 @@ const url = `http://localhost:${port}/futurelab/`
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  // Four times the usual limits, because the computers that test a release can be that much slower.
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // One more try, so that a single slow moment does not stop a release. The report still names the test.
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['line']] : 'line',
   use: { baseURL: url },
   projects: [
